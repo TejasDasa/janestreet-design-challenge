@@ -19,11 +19,6 @@ __pycache__/
 venv/
 .venv-tt*/
 
-# ---- OCaml / dune (bin, lib, test) ----------------------------------------
-_build/
-*.install
-.merlin
-
 # ---- synthesis + area characterization ------------------------------------
 # `make area` regenerates every one of these: build/<run>.{ys,log,json}
 build/

@@ -1,8 +1,11 @@
 # rtl2 — the implementation of the frozen ISA
 
-One state machine that runs all six reference programs in **cycle-exact
-lockstep** with the authoritative Python models. `docs/SPEC.md` is normative;
-where anything here and the spec disagree, the spec wins.
+Five state machines behind the Tiny Tapeout boundary (`tt_um_stt`), each running
+the reference programs in **cycle-exact lockstep** with the authoritative Python
+models. This file grew in the order the work happened, starting from one
+machine; the sections below say which step each result belongs to.
+`docs/SPEC.md` is normative; where anything here and the spec disagree, the
+spec wins.
 
 `rtl/` is untouched. It implements the *previous* row format (21-bit, 5-bit
 target, palette), has never passed a functional test, and exists to keep the
@@ -14,30 +17,32 @@ area study reproducible. This is a separate implementation, not an extension.
 |---|---|
 | row fetch and decode | asynchronous imem read, 32 rows x 32 bits (SPEC §12) |
 | the seven-step cycle | SPEC §8.1, in one combinational block |
-| test codes | all ten (SPEC §4), read on start-of-cycle state |
+| test codes | all eleven (SPEC §4), including `stall` (code 10, §9), read on start-of-cycle state |
 | action groups | all five, in the SPEC §6.3 order |
-| pin operations | all seven ops, three slots plus the pair (SPEC §7) |
+| pin operations | all eight ops, including `crcb` (code 7, §9), three slots plus the pair (SPEC §7) |
 | branch modes | all four, `RET`, and `next` wrapping mod 32 (SPEC §5) |
 | timer | free-running, `trst`/`thalf` only on a passing row (SPEC §8.4) |
 | counters | both, wrapping mod 256 |
 | shift register | configurable width, direction and fill |
 | CRC5 | per state machine, reflected polynomial 0x14 (SPEC §9) |
+| wide CRC and bit stuffer | `crc16` (programmable polynomial, width 1-16) and the stuffer, per state machine (SPEC §9) |
+| host byte port | serialized over `ui_in`/`uo_out`, 16 clocks per transaction (`stt_hostport.v`, SPEC §11.2) |
 | input synchronizer | two cycles (SPEC §8.3) |
 | serial load | staging register, bit counter, write pointer (SPEC §12) |
 | configuration | one serial chain holding the SPEC §2 configuration list |
 
-## Deliberately NOT implemented
+## Not implemented
 
-Still absent rather than half-built: `crc_lfsr16`, `bit_stuffer`, and the
-reserved codes of SPEC §9.
+Test codes 11-15 are unassigned (SPEC §16.1). Everything else this section once
+listed as absent has since been built: the wide CRC and bit stuffer of SPEC §9
+(exercised by CAN, `isa_bench/can_prog.py`, in lockstep with this RTL), host
+byte port pins (`stt_hostport.v`), replication to five machines, `stt_iomux`
+with the pin-assignment chain, the `run` flag, and per-machine host FIFOs.
 
-The host byte port is brought out as module ports rather than reaching real
-pins. Giving the host pins needs the iomux to reserve some, which output select
-code 15 is free to express -- there are 15 drivers, 0..14 -- and that is the next
-step.
-
-Done since: replication to five machines, `stt_iomux` with the pin-assignment
-chain, the `run` flag, and per-machine host FIFOs.
+**Not in the RTL lockstep suite:** the USB LS receiver (`stt_usb_rx`, which has
+run on the FPGA through `tb/tb_fpga_usb.v`) and the I2C target
+(`isa_bench/i2c_target_check.py`). Both are checked against the Python models
+only; the I2C target has never run on this RTL.
 
 Both memories are built and both pass every suite: `stt_imem.v` is a
 behavioural array, `stt_imem_cfgmem.v` drives two real `CFGMEM_IHP16` macros.

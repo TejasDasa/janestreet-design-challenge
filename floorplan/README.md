@@ -1,5 +1,15 @@
 # Floorplan run: does 6 state machines place, route and meet timing on 6x4?
 
+> **Status, read first.** This file is the history of the floorplan work, in the
+> order it happened, and most of it describes configuration C from `rtl/`. It is
+> not the current state. The current result is format D from `rtl2/` (`tt_um_stt`),
+> five machines, macros on the stripe grid, signed off clean at 6x4 in
+> `RUN_2026-09-18_00-21-34`: zero DRC, zero LVS errors, 0.02% IR drop, setup
+> −2.200 ns at the slow corner. `PSM-0069` and the two-pin LVS failure recorded
+> below were the off-grid macro placement and are fixed (`docs/SPEC.md` §14,
+> §16.2). "No D RTL exists" below is no longer true. **The competition die is
+> now 8x4, and nothing here has been run at 8x4.**
+
 The last open item before RTL work starts (`docs/row-format-decision.md` §7.1).
 `pdn_test/` proved one state machine with two CFGMEM macros places, powers and
 passes LVS. This asks the next question: **twelve** macros and six machines on

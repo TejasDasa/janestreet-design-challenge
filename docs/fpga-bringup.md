@@ -13,6 +13,9 @@ authority, not this table. Regenerating never requires editing RTL.
 
 ## SPI flash: JEDEC ID
 
+**Status: passes in simulation, has not yet worked on the bench.** One attempt
+against a real W25Q128JV did not work, and the cause is undiagnosed.
+
 Two machines. Machine 0 drives the SPI bus (the reference program from
 `isa_bench/`, unmodified — only the pin plan differs). Machine 1 prints what
 came back over UART at 9600 baud. `stt_hostread.v` relays bytes from machine

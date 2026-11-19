@@ -1,6 +1,9 @@
 # PDN integration test: do the CFGMEM macros power on a Tiny Tapeout tile?
 
-**Status: the risk is CONFIRMED REAL. The mitigation is NOT closed.**
+**Status: RESOLVED** — see "RESOLVED: the macros place, power, route and pass LVS"
+below. The sections before it are kept as the record of how the risk was
+confirmed. On the full five-machine design the remaining piece was macro grid
+alignment, now also fixed (`docs/SPEC.md` §14).
 
 This is the reproducible harness for the largest open risk to the row-format
 freeze (`docs/row-format-decision.md` §5.1). Both candidate configurations, C

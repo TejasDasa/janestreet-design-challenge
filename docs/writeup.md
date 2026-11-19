@@ -1,8 +1,12 @@
-# A protocol emulator on 6×4 tiles: the argument
+# A protocol emulator on Tiny Tapeout: the argument
 
 Draft. This is the case for the design, not a tour of it. `docs/SPEC.md` is the
 specification, `docs/area-study.md` the measurements, `docs/row-format-decision.md`
-the format decision.
+the format decision, `docs/validation.md` the evidence.
+
+**Die size.** Every physical result below was measured on a **6×4** die. The
+competition has since moved to **8×4**, and nothing has been hardened at 8×4
+yet; see §6.
 
 ---
 
@@ -19,11 +23,15 @@ toggling, and it confirms a real transmitter at any phase, with jitter. Five
 such machines run concurrently, each testing a different candidate baud.
 
 The chip is a **protocol emulator**: five independent state machines on a Tiny
-Tapeout 6×4 die in IHP 130 nm, each executing one 32-bit row per clock, driving
+Tapeout die in IHP 130 nm, each executing one 32-bit row per clock, driving
 and reading pins directly. Programs load at run time over serial chains, so the
-silicon is not committed to any protocol at tape-out. Six run cycle-exact
-against device models today — UART TX and RX, SPI mode 0, I²C master, USB
-low-speed token TX, JTAG — plus CAN, which §3 is about.
+silicon is not committed to any protocol at tape-out. Seven run cycle-exact
+against device models and the RTL today — UART TX and RX, SPI mode 0, I²C
+master, USB low-speed token TX, JTAG, and CAN, which §3 is about. Two more pass
+against the device models: a USB low-speed receiver, which has also run on the
+FPGA, and an I²C *target* — the first program that answers rather than
+initiates, with a measured minimum response latency of two clocks
+(`docs/i2c-target.md`).
 
 ## 2. The ceiling is the design
 
@@ -43,7 +51,9 @@ sides of it, and this submission reports measurements from both:
 |---|---|
 | UART detector — decides what a wire is carrying | **12** of 32 |
 | CAN 2.0A transmitter, with the §9 wider units | **24** of 32 |
+| USB low-speed receiver | 24 of 32 |
 | JTAG — the longest reference program | 25 of 32 |
+| I²C target — ACKs, receives and drives a byte | **31** of 32 |
 | CAN 2.0A, attempted without those units | **54** — does not exist |
 
 The same no-stall rule has a second consequence, derived rather than assumed
@@ -217,7 +227,11 @@ independently and by surprise: once for the host FIFOs, once for the §9 units.
   against low speed's 1.5 Mbit/s, and at 15.625 MHz no integer timer period
   reaches 1.5 Mbit/s exactly. So the capture establishes sub-microsecond bits at
   roughly USB low-speed rate; it does not establish the standard's rate, and
-  nothing here has been talked to a real USB device. `docs/validation.md`
+  nothing here has been talked to a real USB device.
+
+  SPI is the gap. The JEDEC-ID read of a W25Q128JV passes in simulation
+  against our own flash model, but a bench attempt against the real part has
+  not yet worked (§6). `docs/validation.md`
   carries every hardware claim with the artifact behind it, and the ASIC itself
   is not fabricated — every hardware result in this project is FPGA.
 
@@ -354,8 +368,8 @@ the obvious lever and made it worse: −2.200 → −2.798 ns, slew 48 → 97, f
 unchanged. At 6.525 cycles per bit, 45 MHz is about 6.9 Mbps for SPI, well
 inside anything in the conformance set.
 
-**Six machines does not fit**, measured rather than projected: global routing
-finishes with 2,846 GCells of overflow.
+**Six machines does not fit at 6×4**, measured rather than projected: global
+routing finishes with 2,846 GCells of overflow. At 8×4 this has not been run.
 
 ## 6. What is not established
 
@@ -370,17 +384,28 @@ finishes with 2,846 GCells of overflow.
   constraint never reaches yosys — it writes an SDC the router and STA read,
   and produced a byte-identical netlist. With zero router DRC and clean LVS,
   302 nets between 9 and 17 loads is a note rather than a defect.
-- **Inter-pin skew is unmeasured, and it is the one item here where the answer
-  could be bad rather than merely absent.** Every other limit on this list is
-  something not yet known; this is something that could be wrong. The models
-  have no pin path, so skew between a clock and its data — SCK/MOSI, SCL/SDA —
-  is checked nowhere, and a protocol can meet every bit-period assertion while
-  violating a setup time between two pins. The signoff run already emits
-  post-route SDF for all three corners (`final/sdf/`), so resolving this is a
-  matter of running the existing testbenches against the gate netlist with
-  back-annotation, not of generating new data. Until that runs, every timing
-  result here describes when a machine *decides* to change a pin, not when the
-  pin changes.
+- **Everything physical is at 6×4, and the die is now 8×4.** The competition
+  moved the die size after this work was done. Five machines, six failing
+  global routing, −2.200 ns and the macro grid origin are all 6×4 measurements.
+  8×4 is not in the stock cmos5l tile table and needs a custom support-tools
+  branch; its die is roughly 1724 × 711 µm by analogy with 6×4, which is
+  inference rather than measurement (`docs/area-study.md` §1.1). The 6×4
+  ceiling was routing rather than area, so the extra 34% of die does not by
+  itself say how many more machines, or how much wider a unit, would fit.
+- **SPI has not worked on hardware.** The FPGA path for reading a W25Q128JV's
+  JEDEC ID passes in simulation against a flash model written here
+  (`rtl2/tb/tb_fpga_spi.v`), and a bench attempt against the real part has not
+  worked. The cause is not yet diagnosed, so this says
+  nothing yet about whether the fault is in the program, the pin plan, the
+  wiring or the part.
+- **Input-side setup and hold are unmeasured.** Inter-pin skew on *outputs* is
+  measured by SDF back-annotated simulation of the signed-off netlist at both
+  corners: worst 0.707 ns, every pair passing by two to three orders of
+  magnitude, because skew erodes the separation the program creates rather than
+  competing with a setup time directly (`docs/skew-report.md`). Whether a pin a
+  machine *reads* — MISO, TDO, SDA when a target drives it — meets setup at the
+  first synchronizer flop has not been attempted. The two-cycle synchronizer
+  suggests similarly large margins; that is expectation, not measurement.
 - **Phase independence is established for the input side only.** UART traffic
   can now arrive at arbitrary phase with jitter; the SPI and I²C assertions
   measure the machine's own output, where there is no independent phase.

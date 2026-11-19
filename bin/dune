@@ -1,3 +1,0 @@
-(executable
- (name generate_uart)
- (libraries protocol_emulator hardcaml))

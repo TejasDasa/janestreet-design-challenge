@@ -2,7 +2,9 @@
  
 An open-source protocol emulator for the [Jane Street ASIC design
 competition](https://blog.janestreet.com/protocol-emulator-asic-competition/),
-targeting IHP's 130nm CMOS5L process through Tiny Tapeout at 6×4 tiles.
+targeting IHP's 130nm CMOS5L process through Tiny Tapeout. The competition die is
+now **8×4** tiles; every physical result below was measured at 6×4, before that
+change, and nothing has been hardened at 8×4 yet.
  
 Five independent state machines bit-bang hardware protocols from firmware.
 Each executes one 32-bit row per clock cycle — no pipeline, no stalls, no
@@ -11,7 +13,10 @@ program rather than count and hope about. Which protocols the chip speaks is
 reprogrammable after fabrication.
  
 Implemented and passing: UART TX, UART RX, SPI mode 0, I²C master, USB
-low-speed token TX, JTAG TAP, CAN, and a UART protocol detector.
+low-speed token TX, JTAG TAP, CAN, and a UART protocol detector, all in
+simulation; plus a USB low-speed receiver and an I²C target against the Python
+models. On FPGA hardware: UART TX and RX and USB LS TX→RX. **SPI has not yet
+worked on hardware.**
  
 ## Start here
  
@@ -153,6 +158,15 @@ tested on inputs only. Of 622 max-fanout violations, 320
 are inside the vendored memory macro and outside this design's control; the
 remaining 302 survived both available levers. `docs/SPEC.md` §16 is the
 complete list.
+
+**Die size.** The physical results here are all 6×4. The competition moved to
+8×4, which is not in the stock cmos5l tile table and needs a custom
+support-tools branch (`docs/area-study.md` §1.1). Whether the extra area buys a
+sixth machine or wider units is unmeasured; at 6×4 the ceiling was routing, not
+area.
+
+**SPI on hardware.** The FPGA JEDEC-ID read of a W25Q128JV passes in
+simulation against our own flash model, but has not yet worked on the bench.
  
 ## License
  
