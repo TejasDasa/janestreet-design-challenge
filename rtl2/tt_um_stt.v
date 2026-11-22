@@ -51,6 +51,7 @@ module tt_um_stt (
   wire [NSM*4-1:0]       dbg_stuff_run;
   wire [NSM-1:0]         dbg_stuff_last;
   wire [NSM-1:0]         dbg_stuff_valid;
+  wire [NSM*8-1:0]       dbg_tacc;
   wire [NSM-1:0]         dbg_rx_ovf;
   wire [NSM-1:0]         dbg_tx_unf;
   wire                   dbg_run;
@@ -65,7 +66,7 @@ module tt_um_stt (
       .dbg_crc(dbg_crc), .dbg_tcount(dbg_tcount), .dbg_link(dbg_link),
       .dbg_pinv(dbg_pinv), .dbg_crc16(dbg_crc16),
       .dbg_stuff_run(dbg_stuff_run), .dbg_stuff_last(dbg_stuff_last),
-      .dbg_stuff_valid(dbg_stuff_valid),
+      .dbg_stuff_valid(dbg_stuff_valid), .dbg_tacc(dbg_tacc),
       .dbg_run(dbg_run), .dbg_en(dbg_en)
   );
 
@@ -74,7 +75,7 @@ module tt_um_stt (
   wire _unused = &{ena, 1'b0,
                    dbg_row, dbg_sr, dbg_cnt, dbg_c2, dbg_crc, dbg_tcount,
                    dbg_link, dbg_pinv, dbg_crc16, dbg_stuff_run,
-                   dbg_stuff_last, dbg_stuff_valid, dbg_rx_ovf, dbg_tx_unf,
+                   dbg_stuff_last, dbg_stuff_valid, dbg_tacc, dbg_rx_ovf, dbg_tx_unf,
                    dbg_run, dbg_en};
 
 endmodule

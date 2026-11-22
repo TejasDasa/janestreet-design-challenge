@@ -49,7 +49,8 @@ module config_sweep;
 
   stt_core u (
     .clk(clk), .rst_n(rst_n), .en(en), .row_addr(), .row(row),
-    .cfg_period(period), .cfg_shift_left(shift_left), .cfg_fill(fill),
+    .cfg_period(period), .cfg_period_frac(8'd0),
+    .cfg_shift_left(shift_left), .cfg_fill(fill),
     .cfg_sr_width(sr_width),
     .cfg_cload_a(8'd8), .cfg_cload_b(8'd0), .cfg_cload_c(8'd0),
     .cfg_c2load(8'd0), .cfg_loadk(loadk),
@@ -63,7 +64,7 @@ module config_sweep;
     .dbg_sr(dbg_sr), .dbg_cnt(dbg_cnt), .dbg_c2(dbg_c2), .dbg_crc(dbg_crc),
     .dbg_tcount(dbg_tcount), .dbg_link(), .dbg_pinv(dbg_pinv),
     .dbg_crc16(dbg_crc16), .dbg_stuff_run(), .dbg_stuff_last(),
-    .dbg_stuff_valid()
+    .dbg_stuff_valid(), .dbg_tacc()
   );
 
   integer ticks;

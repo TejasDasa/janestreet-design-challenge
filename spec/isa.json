@@ -196,7 +196,8 @@
     {"name": "c2",     "width": 8,  "reset": "0",   "scope": "per-SM", "description": "Counter 2. Decrements wrap modulo 256."},
     {"name": "crc",    "width": 5,  "reset": "0x1F","scope": "per-SM", "description": "CRC5 register, reflected polynomial 0x14."},
     {"name": "tcount", "width": "UNSPECIFIED", "reset": "P-1", "scope": "per-SM", "description": "Timer down-counter. Width is not fixed by the models; see SPEC section 16."},
-    {"name": "pinv",   "width": 3,  "reset": "configured init_pins", "scope": "per-SM", "description": "Output slot values, one bit per slot."}
+    {"name": "pinv",   "width": 3,  "reset": "configured init_pins", "scope": "per-SM", "description": "Output slot values, one bit per slot."},
+    {"name": "tacc",   "width": 8,  "reset": "0", "scope": "per-SM", "description": "Timer phase accumulator, SPEC section 8.4.1. Cleared by trst and thalf; never leaves 0 when period_frac is 0."}
   ],
 
   "config_units": [
@@ -217,6 +218,8 @@
     {"name": "c2load_val", "description": "Counter 2 reload constant.", "range": "0-255.", "used_by": ["c2load"]},
     {"name": "loadk",      "description": "The constant K loaded by loadk.", "range": "0-255. Masked to `sr_width` when loaded.", "used_by": ["loadk"]},
     {"name": "init_pins",  "description": "Reset value of each output slot.", "range": "One bit per slot; all values valid.", "used_by": []},
-    {"name": "slot_modes", "description": "Per slot: push-pull or open-drain. In open-drain a 1 releases the net and a 0 drives it low.", "range": "One bit per slot; all values valid.", "used_by": []}
+    {"name": "slot_modes", "description": "Per slot: push-pull or open-drain. In open-drain a 1 releases the net and a 0 drives it low.", "range": "One bit per slot; all values valid.", "used_by": []},
+    {"name": "period_frac", "description": "Fractional part of the timer period, in 1/256 of a cycle (SPEC section 8.4.1). 0 is SPEC section 8.4 exactly.", "range": "0-255, all values valid.", "used_by": ["tmr", "trst", "thalf"]},
+    {"name": "link_in", "description": "This machine's TX FIFO is written by the previous machine's push instead of by the host (SPEC section 9.1).", "range": "Both values valid. 0 at reset.", "used_by": ["push", "load", "fifo"]}
   ]
 }

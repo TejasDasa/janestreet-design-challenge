@@ -73,7 +73,9 @@ module stt_array #(
     output wire [NSM*16-1:0]      dbg_crc16,
     output wire [NSM*4-1:0]       dbg_stuff_run,
     output wire [NSM-1:0]         dbg_stuff_last,
-    output wire [NSM-1:0]         dbg_stuff_valid
+    output wire [NSM-1:0]         dbg_stuff_valid,
+    output wire [NSM*8-1:0]       dbg_tacc,
+    output wire [NSM-1:0]         link_in      // SPEC 9.1, to stt_hostbuf
 );
 
   wire [NSM-1:0] busy;
@@ -113,7 +115,9 @@ module stt_array #(
           .dbg_crc16 (dbg_crc16[g*16   +: 16]),
           .dbg_stuff_run  (dbg_stuff_run[g*4 +: 4]),
           .dbg_stuff_last (dbg_stuff_last[g]),
-          .dbg_stuff_valid(dbg_stuff_valid[g])
+          .dbg_stuff_valid(dbg_stuff_valid[g]),
+          .dbg_tacc  (dbg_tacc[g*8 +: 8]),
+          .cfg_link_in(link_in[g])
       );
     end
   endgenerate

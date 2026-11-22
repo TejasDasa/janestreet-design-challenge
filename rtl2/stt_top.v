@@ -57,7 +57,11 @@ module stt_top #(
     output wire [15:0]        dbg_crc16,
     output wire [3:0]         dbg_stuff_run,
     output wire               dbg_stuff_last,
-    output wire               dbg_stuff_valid
+    output wire               dbg_stuff_valid,
+    output wire [7:0]         dbg_tacc,
+    // SPEC 9.1: this machine's TX FIFO is written by the machine before it.
+    // Configuration, but it acts outside the machine, in stt_hostbuf.
+    output wire               cfg_link_in
 );
 
   wire [ROW_W-1:0]   row;
@@ -74,6 +78,7 @@ module stt_top #(
   wire [3:0]         cfg_stuff_n;
   wire               cfg_stuff_ones;
   wire [NSLOT-1:0]   cfg_stuff_slots;
+  wire [7:0]         cfg_period_frac;
 
   stt_config #(.TIMER_W(TIMER_W), .SR_W(SR_W), .CNT_W(CNT_W), .NSLOT(NSLOT))
   u_cfg (
@@ -89,7 +94,8 @@ module stt_top #(
       .cfg_crc16_reflect(cfg_crc16_reflect),
       .cfg_crc16_seed_ones(cfg_crc16_seed_ones),
       .cfg_stuff_n(cfg_stuff_n), .cfg_stuff_ones(cfg_stuff_ones),
-      .cfg_stuff_slots(cfg_stuff_slots)
+      .cfg_stuff_slots(cfg_stuff_slots),
+      .cfg_period_frac(cfg_period_frac), .cfg_link_in(cfg_link_in)
   );
 
   stt_imem #(.ROW_W(ROW_W), .ROWS(ROWS), .ADDR_W(ADDR_W))
@@ -105,7 +111,8 @@ module stt_top #(
   u_core (
       .clk(clk), .rst_n(rst_n), .en(en),
       .row_addr(dbg_row), .row(row),
-      .cfg_period(cfg_period), .cfg_shift_left(cfg_shift_left),
+      .cfg_period(cfg_period), .cfg_period_frac(cfg_period_frac),
+      .cfg_shift_left(cfg_shift_left),
       .cfg_fill(cfg_fill), .cfg_sr_width(cfg_sr_width),
       .cfg_cload_a(cfg_cload_a), .cfg_cload_b(cfg_cload_b),
       .cfg_cload_c(cfg_cload_c), .cfg_c2load(cfg_c2load),
@@ -122,7 +129,8 @@ module stt_top #(
       .dbg_sr(dbg_sr), .dbg_cnt(dbg_cnt), .dbg_c2(dbg_c2), .dbg_crc(dbg_crc),
       .dbg_tcount(dbg_tcount), .dbg_link(dbg_link), .dbg_pinv(dbg_pinv),
       .dbg_crc16(dbg_crc16), .dbg_stuff_run(dbg_stuff_run),
-      .dbg_stuff_last(dbg_stuff_last), .dbg_stuff_valid(dbg_stuff_valid)
+      .dbg_stuff_last(dbg_stuff_last), .dbg_stuff_valid(dbg_stuff_valid),
+      .dbg_tacc(dbg_tacc)
   );
 
 endmodule

@@ -81,16 +81,17 @@ machine), *palette* (it does not exist — see §6).
 <!-- BEGIN GENERATED: state -->
 <!-- generated from spec/isa.json by spec/gen_spec.py -- do not edit by hand -->
 
-| state    | width       | reset                | scope  | description                                                                |
-|----------|-------------|----------------------|--------|----------------------------------------------------------------------------|
-| `row`    | 8           | 0                    | per-SM | Row pointer. Indexes the imem.                                             |
-| `link`   | 8           | 0                    | per-SM | Link register, written by the call action, read by target 255.             |
-| `sr`     | 8           | 0                    | per-SM | Shift register.                                                            |
-| `cnt`    | 8           | 0                    | per-SM | Counter 1. Decrements wrap modulo 256.                                     |
-| `c2`     | 8           | 0                    | per-SM | Counter 2. Decrements wrap modulo 256.                                     |
-| `crc`    | 5           | 0x1F                 | per-SM | CRC5 register, reflected polynomial 0x14.                                  |
-| `tcount` | UNSPECIFIED | P-1                  | per-SM | Timer down-counter. Width is not fixed by the models; see SPEC section 16. |
-| `pinv`   | 3           | configured init_pins | per-SM | Output slot values, one bit per slot.                                      |
+| state    | width       | reset                | scope  | description                                                                                                   |
+|----------|-------------|----------------------|--------|---------------------------------------------------------------------------------------------------------------|
+| `row`    | 8           | 0                    | per-SM | Row pointer. Indexes the imem.                                                                                |
+| `link`   | 8           | 0                    | per-SM | Link register, written by the call action, read by target 255.                                                |
+| `sr`     | 8           | 0                    | per-SM | Shift register.                                                                                               |
+| `cnt`    | 8           | 0                    | per-SM | Counter 1. Decrements wrap modulo 256.                                                                        |
+| `c2`     | 8           | 0                    | per-SM | Counter 2. Decrements wrap modulo 256.                                                                        |
+| `crc`    | 5           | 0x1F                 | per-SM | CRC5 register, reflected polynomial 0x14.                                                                     |
+| `tcount` | UNSPECIFIED | P-1                  | per-SM | Timer down-counter. Width is not fixed by the models; see SPEC section 16.                                    |
+| `pinv`   | 3           | configured init_pins | per-SM | Output slot values, one bit per slot.                                                                         |
+| `tacc`   | 8           | 0                    | per-SM | Timer phase accumulator, SPEC section 8.4.1. Cleared by trst and thalf; never leaves 0 when period_frac is 0. |
 
 <!-- END GENERATED: state -->
 
@@ -102,17 +103,19 @@ encoded in rows:
 <!-- BEGIN GENERATED: config -->
 <!-- generated from spec/isa.json by spec/gen_spec.py -- do not edit by hand -->
 
-| item         | description                                                                                  | valid range                                                                                                            | used by                                  |
-|--------------|----------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|------------------------------------------|
-| `P`          | Timer reload period, in core clock cycles.                                                   | 1-65535. A program that uses `thalf` needs `P >= 2`: `thalf` reloads to `P/2-1`, which underflows to 65535 at `P = 1`. | `tmr`, `trst`, `thalf`                   |
-| `shift`      | Shift direction, left or right. Selects which end of the shift register is the serial bit.   | Both values valid.                                                                                                     | `shift`, `srbit`                         |
-| `fill`       | Fill bit source for shift: constant 0, constant 1, or synchronized input 0.                  | 0, 1 or in0. The fourth encoding of the 2-bit field is UNASSIGNED and silently behaves as in0.                         | `shift`                                  |
-| `sr_width`   | Shift register width.                                                                        | 1-8. Outside that the serial bit is an out-of-range select of an 8-bit register: UNDEFINED, and it reaches a pin.      | `shift`, `srbit`, `load`, `loadk`, `clr` |
-| `cload_abc`  | The three counter 1 reload constants.                                                        | 0-255 each.                                                                                                            | `cload`, `cload_b`, `cload_c`            |
-| `c2load_val` | Counter 2 reload constant.                                                                   | 0-255.                                                                                                                 | `c2load`                                 |
-| `loadk`      | The constant K loaded by loadk.                                                              | 0-255. Masked to `sr_width` when loaded.                                                                               | `loadk`                                  |
-| `init_pins`  | Reset value of each output slot.                                                             | One bit per slot; all values valid.                                                                                    | —                                        |
-| `slot_modes` | Per slot: push-pull or open-drain. In open-drain a 1 releases the net and a 0 drives it low. | One bit per slot; all values valid.                                                                                    | —                                        |
+| item          | description                                                                                                   | valid range                                                                                                            | used by                                  |
+|---------------|---------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|------------------------------------------|
+| `P`           | Timer reload period, in core clock cycles.                                                                    | 1-65535. A program that uses `thalf` needs `P >= 2`: `thalf` reloads to `P/2-1`, which underflows to 65535 at `P = 1`. | `tmr`, `trst`, `thalf`                   |
+| `shift`       | Shift direction, left or right. Selects which end of the shift register is the serial bit.                    | Both values valid.                                                                                                     | `shift`, `srbit`                         |
+| `fill`        | Fill bit source for shift: constant 0, constant 1, or synchronized input 0.                                   | 0, 1 or in0. The fourth encoding of the 2-bit field is UNASSIGNED and silently behaves as in0.                         | `shift`                                  |
+| `sr_width`    | Shift register width.                                                                                         | 1-8. Outside that the serial bit is an out-of-range select of an 8-bit register: UNDEFINED, and it reaches a pin.      | `shift`, `srbit`, `load`, `loadk`, `clr` |
+| `cload_abc`   | The three counter 1 reload constants.                                                                         | 0-255 each.                                                                                                            | `cload`, `cload_b`, `cload_c`            |
+| `c2load_val`  | Counter 2 reload constant.                                                                                    | 0-255.                                                                                                                 | `c2load`                                 |
+| `loadk`       | The constant K loaded by loadk.                                                                               | 0-255. Masked to `sr_width` when loaded.                                                                               | `loadk`                                  |
+| `init_pins`   | Reset value of each output slot.                                                                              | One bit per slot; all values valid.                                                                                    | —                                        |
+| `slot_modes`  | Per slot: push-pull or open-drain. In open-drain a 1 releases the net and a 0 drives it low.                  | One bit per slot; all values valid.                                                                                    | —                                        |
+| `period_frac` | Fractional part of the timer period, in 1/256 of a cycle (SPEC section 8.4.1). 0 is SPEC section 8.4 exactly. | 0-255, all values valid.                                                                                               | `tmr`, `trst`, `thalf`                   |
+| `link_in`     | This machine's TX FIFO is written by the previous machine's push instead of by the host (SPEC section 9.1).   | Both values valid. 0 at reset.                                                                                         | `push`, `load`, `fifo`                   |
 
 <!-- END GENERATED: config -->
 
@@ -716,9 +719,15 @@ half-bit boundary.
 
 ### 8.4.1 Fractional period
 
-**SPECIFIED, NOT YET IMPLEMENTED.** Nothing in this subsection is in the
-models or `rtl2` yet. When it is, its configuration and state move into
-`spec/isa.json` and the generated tables of §2, and this marker goes.
+**SPECIFIED.** Implemented in the models (`SttCore.step`, `isa_bench/stt.py`)
+and in `rtl2/stt_core.v`. The configuration and state are in `spec/isa.json`
+and the generated tables of §2. Checked three ways:
+- **Models:** `isa_bench/link_check.py` (`make check-links`).
+- **RTL against the models:** `rtl2/tb/test_link.py` (`make rtl2-link`) runs
+  cycle-exact lockstep at `F` = 171, comparing `tacc` on every cycle.
+- **Formal:** `docs/formal.md` P6. Every period is `P + c`; after *k* reloads
+  since a re-phase, `256 · (carries) + tacc = kF`; the counter never exceeds
+  `P`. Each comes with a negative test.
 
 **The problem.** With an integer `P`, a bit rate is `f_clk / P`. The rate
 error is up to `1/(2P)`, which is large exactly where `P` is small: a fast
@@ -742,14 +751,14 @@ a multiple of the bit rate makes the problem disappear: 48 MHz gives `P` = 32
 for USB exactly. But that only helps one rate at a time, and five machines may
 be running five.
 
-**SPECIFIED, NOT YET IMPLEMENTED — configuration and state.**
+**SPECIFIED — configuration and state.**
 
 | item | kind | width | reset | meaning |
 |---|---|---|---|---|
 | `period_frac` (**F**) | configuration | 8 | 0 | Fractional part of the period, in 1/256 of a cycle. 0–255, all values valid. |
 | `tacc` | state, per machine | 8 | 0 | Phase accumulator. |
 
-**SPECIFIED, NOT YET IMPLEMENTED — the rule.** This modifies the free-running
+**SPECIFIED — the rule.** This modifies the free-running
 reload of §8.4, and only that:
 
 - On a cycle where the timer reads zero and no passing row overrides it, the
@@ -966,9 +975,15 @@ drains the FIFO faster than it refills.
 
 ### 9.1 Links between machines
 
-**SPECIFIED, NOT YET IMPLEMENTED.** Nothing in this subsection is in the
-models or `rtl2` yet. When it is, `link_in` moves into `spec/isa.json` and the
-generated configuration table of §2, and this marker goes.
+**SPECIFIED.** Implemented in the models (`isa_bench/link.py`) and in
+`rtl2/stt_hostbuf.v`, with `link_in` in `spec/isa.json` and the generated
+configuration table of §2. Checked three ways:
+- **Models:** `isa_bench/link_check.py`.
+- **Through the chip boundary:** `rtl2/tb/test_link.py` runs a UART bridge
+  and an overflowing link in lockstep with the model.
+- **Directly on the host buffer:** `rtl2/tb/test_fifo.py` covers routing, the
+  ignored host write, start-of-cycle fullness, the upstream `rx_ovf`, and the
+  ring wrapping.
 
 **What a link is.** A link is a configuration of the FIFOs that already
 exist, not a new unit and not a new row code. Machine *g* can have its TX FIFO
@@ -984,7 +999,7 @@ machine `push`es, machine *g* can `load`.
 (§10), so any pipeline of up to *N* stages can be laid out on consecutive
 indices. That is why one fixed direction is enough.
 
-**SPECIFIED, NOT YET IMPLEMENTED — what `link_in` = 1 on machine *g* does.**
+**SPECIFIED — what `link_in` = 1 on machine *g* does.**
 Write *u* = (*g* − 1) mod *N*, the upstream machine.
 
 1. A `push` in machine *u* writes *u*'s shift register into ***g*'s TX FIFO**.
@@ -1001,7 +1016,7 @@ Write *u* = (*g* − 1) mod *N*, the upstream machine.
 
 `link_in` = 0, the reset value, is the chip as it is today on every machine.
 
-**SPECIFIED, NOT YET IMPLEMENTED — timing.** A link is the same registered
+**SPECIFIED — timing.** A link is the same registered
 FIFO as a host write, so the rules are the FIFO's:
 
 - A byte pushed by *u* in cycle *n* is visible to *g*'s `fifo` test in cycle
@@ -1416,7 +1431,7 @@ distinguishes that from a genuine 0x00 byte by the `rx_ne` bit in `status`,
 which reports the state **before** the frame's pop. This is the same choice §9
 makes for `load` on an empty FIFO: report it, do not invent data.
 
-**SPECIFIED, NOT YET IMPLEMENTED — the port and a linked machine (§9.1).**
+**SPECIFIED — the port and a linked machine (§9.1).** Exercised by `rtl2/tb/test_link.py`.
 With `link_in` = 1 on machine *g*:
 
 - A frame selecting *g* with `wr` = 1 pushes nothing.
@@ -1708,7 +1723,7 @@ synchronizer latency, and the rows to wait them out.
 | **D is bigger than C** | Synthesis at five machines: D 189,435 µm² and 1862 flops, against C's 152,039 µm² and 1565. `docs/row-format-decision.md` §2 predicted the opposite, because it priced the §9 units as shared; they cannot be (§9). On timing, this row once read "and faster": C −1.266 ns against D +1.678 ns post-route at the slow corner. Both of those runs had the macros off the stripe grid, so the comparison is like for like, but neither design could be signed off. The signed-off, aligned D is **−2.200 ns** (§14); C was never run aligned, so whether D is faster than C *as signable designs* is not known. |
 | **Slew, capacitance and fanout** | Not clean on the signed-off five-machine D design, post-route at the slow corner: **48 max-slew**, **13 max-capacitance**, **622 max-fanout**. Routing, setup/hold and all signoff checks are clean; these are not. Broken down rather than totalled: **320 of the 622 fanout violations are one repeated structure inside the vendored macro** — `SLICE[n].ROW_AND` and `SLICE[n].SELBUF`, 16 slices x 2 cells x 10 instances, every one driving 33 loads against a limit of 8. Nothing in our netlist can buffer those. **That is CFGMEM_IHP16 as shipped, not this design**, confirmed independently: `pdn_test` — one machine, a different top and a different floorplan — reports **64** of them with two macros, same fanout 33, same limit 8, same −25 slack. It is exactly **32 per macro instance** (16 slices x 2 cells) and scales with macro count alone: 2 macros → 64, 10 macros → 320. A reviewer seeing 622 should read 320 of them as a characteristic of the vendored macro. Of the 302 that are ours, **162 are at fanout 9, one load over**, and the rest sit between 10 and 17. So this is a long tail of small overages plus one vendored structure, not a missing buffer tree: the worst single net we own is 9 loads over, and `u_imem.do_tile` — which an earlier revision of this row named as the concentration, from the *unaligned* design — accounts for exactly 1 slew, 1 cap and 1 fanout violation here. `RUN_POST_GRT_DESIGN_REPAIR` and `RUN_POST_GRT_RESIZER_TIMING` were tried and do **not** close the tail: fanout went 622 → 624 while slew went 48 → 97 and setup slack −2.200 → −2.798. A synthesis-level fanout constraint was tried and is **not** a lever: `MAX_FANOUT_CONSTRAINT` writes `set_max_fanout` into the SDC, which the OpenROAD steps consume, but never reaches yosys — taking it 10 → 8 left the netlist **byte-identical** and every metric unchanged, and the checker was already using the liberty's `default_max_fanout : 8` regardless. So the 302 are not a constraint that is merely set too loose. |
 | **The die is now 8×4** | MEASURED, with one caveat. The competition organizers moved the die from 6×4 to 8×4 tiles. 8×4 is **not** in the stock cmos5l tile table, and the die used here, 1724.16 × 710.64 µm, comes from the unofficial `kdp1965/tt-support-tools` `cmos-8x4` branch (`docs/area-study.md` §1.1). Same flow and settings as the signed-off 6×4 run (`floorplan/full.sh`, tree D, macros on the stripe grid, four columns): **eight machines** exit 0 with Magic DRC, KLayout DRC, LVS, router DRC and antenna all 0, setup **+0.647 ns** at the slow corner, hold +0.183 ns, 73.2% utilization (`runs/full_8x4_8_hold02`). That run needed `PL_RESIZER_HOLD_SLACK_MARGIN` 0.2; at the default it missed hold by 4 ps at the fast corner and the flow failed. **Five machines** exit 0, all checks 0, setup **+2.406 ns**, hold +0.108 ns, 44.4% utilization (`runs/full_8x4_5`). The caveat: both runs use LibreLane's own pin placement, not Tiny Tapeout's 8×4 pin template, so neither is yet a submission layout. Every other physical number in this document is 6×4. |
-| **Links and the fractional period** | SPECIFIED, NOT IMPLEMENTED (§9.1, §8.4.1). In neither the models nor `rtl2`. The order is the one §0 implies: the models first, since they are authoritative; then a bridge program run against device models; then `rtl2` in lockstep; then formal properties for the timer's `kP + ⌊(k−1)F/256⌋` claim and the link's one-writer claim; then FPGA. Hardware cost is estimated, not synthesised: 17 flops and an 8-bit adder per machine, plus a 2:1 byte mux on each TX FIFO write port. |
+| **Links and the fractional period** | IMPLEMENTED AND VERIFIED IN SIMULATION AND FORMAL; NOT ON HARDWARE (§9.1, §8.4.1). In the models and `rtl2`. Checked by `make check-links`, `make rtl2-link` (cycle-exact lockstep through the TT boundary, one bridge case and one overflow case), `make rtl2-fifo` (directed link cases), and formal P6. Every existing suite is unchanged: reference lockstep, chip, multi, random programs and all mutants. **Measured cost**: synthesis of `tt_um_stt` with the behavioural imem goes from 6,782 to 6,872 flops (+90). That is 17 per machine (8 `period_frac`, 1 `link_in`, 8 `tacc`) plus one link-drop flag per machine. Cell area goes from 553,853 to 565,554 µm², **+2.11%**. Not yet hardened, and not yet on the FPGA. |
 | **Signoff DRC and LVS** | CLOSED on the aligned five-machine D design at 6×4 (row "Format D is hardened" above): DRC 0 from Magic, KLayout and the router, LVS 0 errors on every sub-count. An earlier state of this row recorded LVS failing with exactly 2 unmatched pins, `VPWR` and `VGND`, in both formats (`RUN_2026-09-17_16-23-34`); that was the off-grid macro placement of §14 and `PSM-0069` below, not a wiring fault, and aligning the macros removed it. |
 | **`PSM-0069`** | **FIXED.** Cause: the macro power pin columns sat 2.88 um -- exactly `CORE_X0` -- off pdngen's stripe grid, so the full-height stripes `ExtendPowerStripes` drew on them coincided with no tile stripe, got no rail vias and were electrically isolated. PSM was reporting that correctly. `X0` in `floorplan/gen_config.py` was carried over from `pdn_test`, whose core origin differs; it is now derived as `TILE_X0 - PIN_OFF` and an assertion fails loudly if any pin column leaves the grid. With the macros aligned, IR-drop analysis runs and passes: `PSM-0040 All shapes on net VPWR are connected`, worst-case IR drop **1.92e-04 V (0.02%)** on VPWR at the typical corner, total power 8.49 mW, and zero `PSM-0038`/`PSM-0039`/`PSM-0069`. The plugin printed `pin column at x=... is 2.880 um off the nearest tile stripe` for all 24 columns in every affected run, in both C and D, and it went unread. |
 | **Alignment also recovered routing resource** | Aligning the macros raised Metal4 routing resource from 95,479 to 105,560 (+10.6%) and lowered global-routing overflow (Metal2 1174 -> 1107, Metal3 389 -> 352), because the off-grid stripes had been occupying tracks that duplicated pdngen's own. The misalignment cost routing resource as well as power connectivity. |

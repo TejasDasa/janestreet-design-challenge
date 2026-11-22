@@ -14,7 +14,18 @@ This drives stt_hostbuf directly and checks:
   * both set a sticky flag that stays set;
   * the flags are PER MACHINE: overflowing machine 0 does not flag machine 1.
 
-That last one matters because per-machine FIFOs are the reason this module is
+A second test, `links`, covers SPEC 9.1 at this level, where a push and a
+host write can be placed on exactly the cycles that matter:
+
+  * with link_in[1] set, machine 0's push lands in machine 1's TX FIFO and
+    not in machine 0's RX FIFO;
+  * a host write to the linked machine 1 is ignored;
+  * a link push onto a full FIFO is dropped, sets machine 0's rx_ovf (the
+    UPSTREAM machine) and nobody else's, and a pop on the same cycle does not
+    make room;
+  * the ring wraps: link_in[0] makes machine NSM-1 feed machine 0.
+
+That per-machine point matters because per-machine FIFOs are the reason this module is
 not shared, so cross-talk between them would defeat the point.
 """
 import os
@@ -79,6 +90,7 @@ async def reset(dut):
     dut.tx_pop.value = 0
     dut.rx_push.value = 0
     dut.rx_data.value = 0
+    dut.link_in.value = 0
     dut.rst_n.value = 0
     for _ in range(3):
         await RisingEdge(dut.clk)
@@ -158,3 +170,55 @@ async def fifo_boundaries(dut):
     dut._log.info(
         f"hostbuf: depth {DEPTH} exact, full drops the new byte and keeps order, "
         f"empty pop is a no-op, both flags sticky and per machine, reset clears")
+
+
+@cocotb.test()
+async def links(dut):
+    cocotb.start_soon(Clock(dut.clk, PERIOD_NS, unit="ns").start())
+    await reset(dut)
+    dut.link_in.value = 1 << 1
+
+    # machine 0's push goes to machine 1's TX FIFO, visible the next cycle
+    await machine_push(dut, 0, 0x5A)
+    assert (i_(dut.tx_ne, "tx_ne") >> 1) & 1, "link push did not reach m1 TX"
+    assert i_(dut.tx_data, "tx_data") >> 8 & 0xFF == 0x5A, "wrong byte on link"
+    dut.host_sel.value = 0
+    await settle(dut)
+    assert not i_(dut.host_rx_ne, "host_rx_ne"), \
+        "a linked push must not also reach the upstream RX FIFO"
+
+    # host writes to the linked machine are ignored
+    await host_write(dut, 1, 0xEE)
+    await machine_pop(dut, 1)
+    assert not (i_(dut.tx_ne, "tx_ne") >> 1) & 1, \
+        "host write reached a linked TX FIFO"
+
+    # fill the link, then push and pop on the same cycle: dropped
+    for i in range(DEPTH):
+        await machine_push(dut, 0, 0xC0 + i)
+    assert i_(dut.rx_ovf, "rx_ovf") == 0, "no loss yet at DEPTH pushes"
+    dut.rx_data.value = 0xFF
+    dut.rx_push.value = 1
+    dut.tx_pop.value = 1 << 1
+    await RisingEdge(dut.clk)
+    await settle(dut)
+    dut.rx_push.value = 0
+    dut.tx_pop.value = 0
+    await settle(dut)
+    assert i_(dut.rx_ovf, "rx_ovf") == 1, (
+        f"rx_ovf is {i_(dut.rx_ovf, 'rx_ovf'):#x}: a push onto a link that was "
+        f"full at the start of the cycle must be dropped and flag machine 0 only")
+    rest = []
+    while (i_(dut.tx_ne, "tx_ne") >> 1) & 1:
+        rest.append(i_(dut.tx_data, "tx_data") >> 8 & 0xFF)
+        await machine_pop(dut, 1)
+    assert rest == [0xC1, 0xC2, 0xC3], f"link contents after the drop: {rest}"
+
+    # the ring wraps: machine NSM-1 feeds machine 0
+    await reset(dut)
+    dut.link_in.value = 1
+    await machine_push(dut, NSM - 1, 0x77)
+    assert i_(dut.tx_ne, "tx_ne") & 1 and i_(dut.tx_data, "tx_data") & 0xFF == 0x77, \
+        "machine NSM-1 does not feed machine 0"
+    dut._log.info("links: push routed, host ignored, start-of-cycle full, "
+                  "upstream rx_ovf, ring wraps")

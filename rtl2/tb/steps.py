@@ -18,7 +18,7 @@ STT_ROWS = 32
 
 PERIOD_NS = 10
 FIELDS = ("row", "link", "sr", "cnt", "c2", "crc", "tcount", "pinv",
-          "crc16", "stuff_run", "stuff_last", "stuff_valid")
+          "crc16", "stuff_run", "stuff_last", "stuff_valid", "tacc")
 
 
 class Divergence(AssertionError):
@@ -214,7 +214,8 @@ async def run_lockstep(dut, core, w, done, max_cycles, label, nslots, words, cov
                    crc16=i_(dut.dbg_crc16, "dbg_crc16"),
                    stuff_run=i_(dut.dbg_stuff_run, "dbg_stuff_run"),
                    stuff_last=i_(dut.dbg_stuff_last, "dbg_stuff_last"),
-                   stuff_valid=i_(dut.dbg_stuff_valid, "dbg_stuff_valid"))
+                   stuff_valid=i_(dut.dbg_stuff_valid, "dbg_stuff_valid"),
+                   tacc=i_(dut.dbg_tacc, "dbg_tacc"))
         except Divergence as d:
             raise Divergence(
                 f"{label}: cycle {t}: {d}\n"
@@ -237,7 +238,8 @@ async def run_lockstep(dut, core, w, done, max_cycles, label, nslots, words, cov
                    # thing that is observable.
                    stuff_run=min(core.stuff_run, 15),
                    stuff_last=0 if core.stuff_last is None else core.stuff_last,
-                   stuff_valid=0 if core.stuff_last is None else 1)
+                   stuff_valid=0 if core.stuff_last is None else 1,
+                   tacc=core.tacc)
         rtl["pinv"] &= (1 << nslots) - 1 if nslots else 0
 
         for f in FIELDS:

@@ -17,7 +17,7 @@ module srwidth_demo;
   stt_core u (
     .clk(clk), .rst_n(rst_n), .en(en),
     .row_addr(row_addr), .row(32'h00030030),
-    .cfg_period(16'd4), .cfg_shift_left(1'b1), .cfg_fill(2'd0),
+    .cfg_period(16'd4), .cfg_period_frac(8'd0), .cfg_shift_left(1'b1), .cfg_fill(2'd0),
     .cfg_sr_width(width),
     .cfg_cload_a(8'd0), .cfg_cload_b(8'd0), .cfg_cload_c(8'd0),
     .cfg_c2load(8'd0), .cfg_loadk(8'hA5),
@@ -29,7 +29,7 @@ module srwidth_demo;
     .pin_in(2'b00), .pin_out(pin_out), .pin_oe(pin_oe),
     .dbg_sr(), .dbg_cnt(), .dbg_c2(), .dbg_crc(), .dbg_tcount(),
     .dbg_link(), .dbg_pinv(), .dbg_crc16(), .dbg_stuff_run(),
-    .dbg_stuff_last(), .dbg_stuff_valid()
+    .dbg_stuff_last(), .dbg_stuff_valid(), .dbg_tacc()
   );
 
   task run_with(input [3:0] w, input [8*8-1:0] label);

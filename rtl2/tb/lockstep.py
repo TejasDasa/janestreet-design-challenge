@@ -45,14 +45,17 @@ O_C16S   = O_C16R + 1
 O_STN    = O_C16S + 1
 O_STO    = O_STN + 4
 O_STS    = O_STO + 1
-CFG_BITS = O_STS + NSLOT
+# SPEC 8.4.1 and 9.1, appended (see stt_config.v).
+O_FRAC   = O_STS + NSLOT
+O_LINK   = O_FRAC + 8
+CFG_BITS = O_LINK + 1
 
 FILL_CODE = {"0": 0, "1": 1, "in0": 2}
 
 
-def config_word(core):
+def config_word(core, link_in=0):
     """Pack an SttCore's configuration the way stt_config.v unpacks it."""
-    v = 0
+    v = (link_in & 1) << O_LINK
     def put(off, width, val):
         nonlocal v
         assert 0 <= val < (1 << width), (off, width, val)
@@ -85,6 +88,10 @@ def config_word(core):
     for i in core.stuff_slots:
         stuff |= 1 << i
     put(O_STS, NSLOT, stuff)
+    put(O_FRAC, 8, getattr(core, "F", 0))
+    # link_in is a property of the CHIP's wiring between machines, not of the
+    # core: the model expresses it as a link.Link, so a caller that wants it
+    # passes it explicitly (config_word(core, link_in=1)).
     return v
 
 

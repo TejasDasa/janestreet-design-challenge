@@ -48,6 +48,7 @@ module stt_core #(
 
     // configuration (SPEC section 2)
     input  wire [TIMER_W-1:0] cfg_period,
+    input  wire [7:0]         cfg_period_frac,   // F, SPEC 8.4.1; 0 = SPEC 8.4
     input  wire               cfg_shift_left,
     input  wire [1:0]         cfg_fill,
     input  wire [3:0]         cfg_sr_width,
@@ -94,7 +95,8 @@ module stt_core #(
     output wire [15:0]        dbg_crc16,
     output wire [3:0]         dbg_stuff_run,
     output wire               dbg_stuff_last,
-    output wire               dbg_stuff_valid
+    output wire               dbg_stuff_valid,
+    output wire [7:0]         dbg_tacc
 );
 
   // ---- architectural state (SPEC section 2) ------------------------------
@@ -105,6 +107,7 @@ module stt_core #(
   reg [CNT_W-1:0]   c2;
   reg [4:0]         crc;
   reg [TIMER_W-1:0] tcount;
+  reg [7:0]         tacc;      // SPEC 8.4.1 phase accumulator
   reg [NSLOT-1:0]   pinv;
   reg [15:0]        crc16;
   // The model's stuffer holds `stuff_last = None` before the first bit, which
@@ -476,7 +479,34 @@ module stt_core #(
   // ---- step 6: the timer, which updates whether or not the test passed --
   wire [TIMER_W-1:0] period_m1 = cfg_period - 1'b1;
   wire [TIMER_W-1:0] half_m1   = (cfg_period >> 1) - 1'b1;
+  // SPEC 8.4.1: on a free-running reload the period is P + c, where c is the
+  // carry out of tacc + F. F = 0 gives c = 0 forever, which is SPEC 8.4. The
+  // sum cannot overflow the timer: P - 1 + 1 <= 65535 because P <= 65535.
+  wire [8:0]         tacc_sum   = {1'b0, tacc} + {1'b0, cfg_period_frac};
+`ifdef BREAK_P6_CARRY
+  // Negative test only: the carry is computed but never reaches the reload.
+  wire [TIMER_W-1:0] reload_m1  = period_m1;
+`else
+  wire [TIMER_W-1:0] reload_m1  = period_m1 + {{(TIMER_W-1){1'b0}}, tacc_sum[8]};
+`endif
   reg  [TIMER_W-1:0] tcount_next;
+  reg  [7:0]         tacc_next;
+  // trst and thalf re-phase the accumulator; a free-running reload advances
+  // it; every other cycle holds it. Same priority as tcount_next below.
+  always @* begin
+`ifdef BREAK_P6_REPHASE
+    // Negative test only: trst and thalf leave the accumulator alone.
+    if (tick)                               tacc_next = tacc_sum[7:0];
+`elsif BREAK_P6_ACC
+    // Negative test only: the accumulator advances by F+1, not F.
+    if      (fire & (act_trst | act_thalf)) tacc_next = 8'd0;
+    else if (tick)                          tacc_next = tacc_sum[7:0] + 8'd1;
+`else
+    if      (fire & (act_trst | act_thalf)) tacc_next = 8'd0;
+    else if (tick)                          tacc_next = tacc_sum[7:0];
+`endif
+    else                                    tacc_next = tacc;
+  end
   always @* begin
 `ifdef BREAK_P5_FIRE
     // Negative test only: trst and thalf apply whether or not the test
@@ -492,10 +522,10 @@ module stt_core #(
     else                       tcount_next = tcount - 1'b1;
 `elsif BREAK_P5_PERIOD
     // Negative test only: reload one short, so the period is P-1 not P.
-    else if (tick)             tcount_next = period_m1 - 1'b1;
+    else if (tick)             tcount_next = reload_m1 - 1'b1;
     else                       tcount_next = tcount - 1'b1;
 `else
-    else if (tick)             tcount_next = period_m1;
+    else if (tick)             tcount_next = reload_m1;
     else                       tcount_next = tcount - 1'b1;
 `endif
   end
@@ -510,6 +540,7 @@ module stt_core #(
       c2     <= {CNT_W{1'b0}};
       crc    <= 5'h1F;
       tcount <= {TIMER_W{1'b0}};
+      tacc   <= 8'd0;
       pinv   <= {NSLOT{1'b1}};
       // Cleared, not seeded: before the host has loaded the configuration
       // there is no seed to load. The seed arrives in the !en branch below,
@@ -532,6 +563,7 @@ module stt_core #(
       c2     <= {CNT_W{1'b0}};
       crc    <= 5'h1F;
       tcount <= period_m1;
+      tacc   <= 8'd0;
       pinv   <= cfg_init_pins;
       crc16       <= crc16_seed;
       stuff_run   <= 4'd0;
@@ -554,6 +586,7 @@ module stt_core #(
       stuff_last  <= test_pass ? stuff_last_next   : stuff_last;
       stuff_valid <= test_pass ? stuff_valid_next  : stuff_valid;
       tcount <= tcount_next;
+      tacc   <= tacc_next;
       pinv   <= test_pass ? pinv_next : pinv;
     end
   end
@@ -575,6 +608,7 @@ module stt_core #(
   assign dbg_stuff_run   = stuff_run;
   assign dbg_stuff_last  = stuff_last;
   assign dbg_stuff_valid = stuff_valid;
+  assign dbg_tacc        = tacc;
 
 // ---------------------------------------------------------------------------
 // Formal properties. Guarded so synthesis never parses them; `make formal`
@@ -774,6 +808,9 @@ module stt_core #(
   // The period is configuration: it is shifted in while the machine is held
   // disabled and does not change under a running machine (section 2).
   always @(posedge clk) if (f_past_valid) assume ($stable(cfg_period));
+  // P5 is SPEC 8.4, which is SPEC 8.4.1 at F = 0. Proving it under this
+  // assumption is what "F = 0 is SPEC 8.4 exactly" means; P6 is the rest.
+  always @* assume (cfg_period_frac == 8'd0);
 
 `ifdef P5_LEMMA_ASSUME
   // Compositional step. The whole difficulty in the counter proof is one
@@ -851,6 +888,75 @@ module stt_core #(
   end
 `endif
 
+
+`ifdef P6_COMMON
+  // P6 -- the fractional period (SPEC 8.4.1), for EVERY F.
+  //
+  // Same configuration preconditions as P5, and the same lemma, but F is a
+  // free, stable input rather than zero.
+  always @* assume (cfg_period >= 2);
+  always @(posedge clk) if (f_past_valid) assume ($stable(cfg_period));
+  always @(posedge clk) if (f_past_valid) assume ($stable(cfg_period_frac));
+  always @* assume (half_m1 <= period_m1);
+`endif
+
+`ifdef P6_A
+  // (a) the counter never exceeds P: a reload is P-1 plus a carry of 0 or 1.
+  always @(posedge clk) if (f_past_valid)
+    assert ({1'b0, tcount} <= {1'b0, period_m1} + 1'b1);
+`endif
+
+`ifdef P6_B
+  // (b) every undisturbed period is P + c, where c is the carry out of the
+  //     reload that started it -- so P or P+1, and P+1 exactly when the
+  //     accumulator wrapped. Same measurement as P5 (b): an independent cycle
+  //     count, here with the carry captured at the reload.
+  reg [TIMER_W-1:0] g_since;
+  reg               g_c, g_disturbed, g_seen_tick;
+  always @(posedge clk) begin
+    if (!rst_n || !en) begin
+      g_since <= {TIMER_W{1'b0}};
+      g_c <= 1'b0; g_disturbed <= 1'b0; g_seen_tick <= 1'b0;
+    end else if (tick) begin
+      g_since     <= {TIMER_W{1'b0}};
+      g_c         <= tacc_sum[8];
+      g_disturbed <= fire & (act_trst | act_thalf);
+      g_seen_tick <= 1'b1;
+    end else begin
+      g_since <= g_since + 1'b1;
+      if (fire & (act_trst | act_thalf)) g_disturbed <= 1'b1;
+    end
+  end
+  always @(posedge clk)
+    if (f_past_valid && rst_n && en && $past(en) && !g_disturbed)
+      assert (({1'b0, g_since} + {1'b0, tcount})
+              == ({1'b0, period_m1} + g_c));
+  always @(posedge clk)
+    if (f_past_valid && rst_n && en && $past(en)
+        && tick && g_seen_tick && !g_disturbed)
+      assert ({1'b0, g_since} == {1'b0, period_m1} + g_c);
+`endif
+
+`ifdef P6_C
+  // (c) the extra cycles are exactly the accumulator's carries: after k
+  //     undisturbed reloads since the last trst/thalf (or enable),
+  //     256 * (carries so far) + tacc = k * F. With (b) that is SPEC 8.4.1's
+  //     "the k-th tick is at k*P + floor((k-1)F/256)". k*F is accumulated by
+  //     addition, not multiplied, and both sides are compared modulo 2^16,
+  //     where they wrap identically, so no bound on k is needed.
+  reg [15:0] h_sum;
+  reg [7:0]  h_carries;
+  always @(posedge clk) begin
+    if (!rst_n || !en || (fire & (act_trst | act_thalf))) begin
+      h_sum <= 16'd0; h_carries <= 8'd0;
+    end else if (tick) begin
+      h_sum     <= h_sum + {8'd0, cfg_period_frac};
+      h_carries <= h_carries + {7'd0, tacc_sum[8]};
+    end
+  end
+  always @(posedge clk) if (f_past_valid && rst_n)
+    assert ({h_carries, tacc} == h_sum);
+`endif
 
 `endif
 endmodule

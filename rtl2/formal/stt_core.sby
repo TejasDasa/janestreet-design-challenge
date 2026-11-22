@@ -28,6 +28,12 @@ p5_break_fire
 p5_break_wrap
 p5_break_period
 p5_period
+p6_a_w8
+p6_b_w8
+p6_c
+p6_break_carry
+p6_break_rephase
+p6_break_acc
 
 [options]
 mode prove
@@ -87,6 +93,19 @@ p5_break_fire:   chparam -set TIMER_W 8 stt_core
 p5_break_wrap:   chparam -set TIMER_W 8 stt_core
 p5_break_period: chparam -set TIMER_W 8 stt_core
 p5_period:       chparam -set TIMER_W 8 stt_core
+
+# ---- P6, the fractional period (SPEC 8.4.1), every F ----------------------
+# (a) and (b) involve the counter and so share P5's width problem: PROVED at
+# TIMER_W=8. (c) is about the accumulator alone and is PROVED at full width.
+p6_a_w8:          read -formal -DFORMAL -DP6_COMMON -DP6_A stt_core.v
+p6_b_w8:          read -formal -DFORMAL -DP6_COMMON -DP6_A -DP6_B stt_core.v
+p6_c:             read -formal -DFORMAL -DP6_COMMON -DP6_C stt_core.v
+p6_break_carry:   read -formal -DFORMAL -DP6_COMMON -DP6_A -DP6_B -DBREAK_P6_CARRY stt_core.v
+p6_break_rephase: read -formal -DFORMAL -DP6_COMMON -DP6_C -DBREAK_P6_REPHASE stt_core.v
+p6_break_acc:     read -formal -DFORMAL -DP6_COMMON -DP6_C -DBREAK_P6_ACC stt_core.v
+p6_a_w8:          chparam -set TIMER_W 8 stt_core
+p6_b_w8:          chparam -set TIMER_W 8 stt_core
+p6_break_carry:   chparam -set TIMER_W 8 stt_core
 
 prep -top stt_core
 # The core resets asynchronously; the AIGER engines need a synchronous model.

@@ -42,11 +42,15 @@ module stt_config #(
     output wire               cfg_crc16_seed_ones,
     output wire [3:0]         cfg_stuff_n,
     output wire               cfg_stuff_ones,
-    output wire [NSLOT-1:0]   cfg_stuff_slots
+    output wire [NSLOT-1:0]   cfg_stuff_slots,
+    // SPEC 8.4.1 and 9.1, appended for the same reason.
+    output wire [7:0]         cfg_period_frac,
+    output wire               cfg_link_in
 );
 
   localparam integer NBITS = TIMER_W + 1 + 2 + 4 + 4*CNT_W + SR_W + 2*NSLOT
-                           + 16 + 5 + 1 + 1 + 4 + 1 + NSLOT;
+                           + 16 + 5 + 1 + 1 + 4 + 1 + NSLOT
+                           + 8 + 1;
 
   reg [NBITS-1:0] cfg;
   always @(posedge clk or negedge rst_n) begin
@@ -75,6 +79,8 @@ module stt_config #(
   localparam integer O_STN    = O_C16S   + 1;
   localparam integer O_STO    = O_STN    + 4;
   localparam integer O_STS    = O_STO    + 1;
+  localparam integer O_FRAC   = O_STS    + NSLOT;
+  localparam integer O_LINK   = O_FRAC   + 8;
 
   assign cfg_period     = cfg[O_PERIOD +: TIMER_W];
   assign cfg_shift_left = cfg[O_SHIFT];
@@ -95,6 +101,8 @@ module stt_config #(
   assign cfg_stuff_n         = cfg[O_STN  +: 4];
   assign cfg_stuff_ones      = cfg[O_STO];
   assign cfg_stuff_slots     = cfg[O_STS  +: NSLOT];
+  assign cfg_period_frac     = cfg[O_FRAC +: 8];
+  assign cfg_link_in         = cfg[O_LINK];
 
 endmodule
 `default_nettype wire

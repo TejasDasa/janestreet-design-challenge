@@ -65,6 +65,7 @@ module stt_chip #(
     output wire [NSM*4-1:0]       dbg_stuff_run,
     output wire [NSM-1:0]         dbg_stuff_last,
     output wire [NSM-1:0]         dbg_stuff_valid,
+    output wire [NSM*8-1:0]       dbg_tacc,
     output wire                   dbg_run,
     output wire                   dbg_en
 );
@@ -106,6 +107,7 @@ module stt_chip #(
 
   wire [NSM*SR_W-1:0] tx_data, rx_data;
   wire [NSM-1:0]      tx_ne, tx_pop, rx_push;
+  wire [NSM-1:0]      link_in;
 
   wire [2:0]      host_sel;
   wire            host_tx_we, host_tx_full, host_rx_re, host_rx_ne;
@@ -126,7 +128,7 @@ module stt_chip #(
   stt_hostbuf #(.NSM(NSM), .SR_W(SR_W), .DEPTH(FIFO_DEPTH)) u_hostbuf (
       .clk(clk), .rst_n(rst_n),
       .tx_data(tx_data), .tx_ne(tx_ne), .tx_pop(tx_pop),
-      .rx_data(rx_data), .rx_push(rx_push),
+      .rx_data(rx_data), .rx_push(rx_push), .link_in(link_in),
       .host_sel(host_sel),
       .host_tx_we(host_tx_we), .host_tx_data(host_tx_data),
       .host_tx_full(host_tx_full),
@@ -151,7 +153,8 @@ module stt_chip #(
       .dbg_crc(dbg_crc), .dbg_tcount(dbg_tcount), .dbg_link(dbg_link),
       .dbg_pinv(dbg_pinv), .dbg_crc16(dbg_crc16),
       .dbg_stuff_run(dbg_stuff_run), .dbg_stuff_last(dbg_stuff_last),
-      .dbg_stuff_valid(dbg_stuff_valid)
+      .dbg_stuff_valid(dbg_stuff_valid),
+      .dbg_tacc(dbg_tacc), .link_in(link_in)
   );
 
   wire [7:0] mux_uo, mux_uio_out, mux_uio_oe;

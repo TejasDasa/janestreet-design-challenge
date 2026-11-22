@@ -22,9 +22,10 @@ test passes. Thirty-two tasks, about a minute, so it is inside `make check`.
 | P2 | action groups are mutually exclusive for every 32-bit row word | **PROVED** | 1, fails |
 | P3 | every row word decodes to defined behaviour | **PROVED** (5 tasks) | 4, all fail |
 | P4 | a FIFO's flags always match what it holds | **PROVED** (4 tasks) | 3, all fail |
-| P5 | the timer is true on exactly one cycle in `P` | **PROVED** at `TIMER_W = 8`; **BOUNDED to depth 80** at the real 16 | 3, all fail |
+| P5 | the timer is true on exactly one cycle in `P` (at `F` = 0) | **PROVED** at `TIMER_W = 8`; **BOUNDED to depth 80** at the real 16 | 3, all fail |
+| P6 | the fractional period (§8.4.1) for every `F` | **PROVED**: (a), (b) at `TIMER_W = 8`; (c) at the real width | 3, all fail |
 
-Thirty-two tasks. Nothing failed that was supposed to pass, and nothing passed
+Thirty-eight tasks. Nothing failed that was supposed to pass, and nothing passed
 that was supposed to fail.
 
 ### Spec gaps the exercise exposed
@@ -411,6 +412,37 @@ pattern is worth naming: **every configuration field this exercise had looked
 at turned out to have a range the spec never stated and the hardware never
 enforces.** Two of two was reason enough to stop finding them one at a time;
 the sweep of all sixteen is below, and it found two more.
+
+## P6 — the fractional period, for every F
+
+**Stated in `docs/SPEC.md` §8.4.1:** each period is `P` or `P + 1`. Counted
+from a `trst` with no timer action in between, the *k*-th tick arrives
+`kP + ⌊(k−1)F/256⌋` cycles later.
+
+P5 now assumes `period_frac` = 0. That assumption is what "F = 0 is §8.4
+exactly" means as a proof obligation, and P5 still proves under it. P6 leaves
+`F` free, and stable like `P`:
+
+| task | claim | result |
+|---|---|---|
+| `p6_a_w8` | the counter never exceeds `P` | **PROVED**, `TIMER_W = 8` |
+| `p6_b_w8` | every undisturbed period is `P + c`, with `c` the carry out of the reload that began it | **PROVED**, `TIMER_W = 8` |
+| `p6_c` | after *k* undisturbed reloads since the last `trst`/`thalf`, `256 · carries + tacc = kF` | **PROVED**, at the real width |
+| `p6_break_carry` | negative: the carry never reaches the reload | fails, as required |
+| `p6_break_rephase` | negative: `trst`/`thalf` leave `tacc` alone | fails, as required |
+| `p6_break_acc` | negative: the accumulator advances by `F + 1` | fails, as required |
+
+**How (b) and (c) combine.** (b) makes period *i* equal to `P + c_i`. (c) makes
+the carries so far exactly `⌊kF/256⌋`. Summing gives the tick formula. Both
+are stated in a one-step inductive form, as P5 (b) is:
+- **(b)** measures the cycles since the last tick independently and compares
+  them against `P − 1 + c`.
+- **(c)** accumulates `kF` by addition rather than multiplying, and compares
+  modulo 2^16. Both sides wrap identically there, so no bound on *k* is
+  needed.
+
+(a) and (b) share P5's width limitation (`docs/formal.md` P5) for the same
+reason. (c) does not involve the counter and is proved at full width.
 
 ## The configuration sweep
 

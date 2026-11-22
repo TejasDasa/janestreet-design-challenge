@@ -32,3 +32,9 @@ stt_core:p5_break_fire:fail:P5 negative -- trst/thalf apply on failing rows
 stt_core:p5_break_wrap:fail:P5 negative -- no reload at zero
 stt_core:p5_break_period:fail:P5 negative -- reload one short
 stt_core:p5_period:fail:P5 without the P >= 2 precondition -- the SPEC 16.1 gap
+stt_core:p6_a_w8:pass:P6a fractional timer never exceeds P (PROVED, TIMER_W=8)
+stt_core:p6_b_w8:pass:P6b every undisturbed period is P + carry (PROVED, TIMER_W=8)
+stt_core:p6_c:pass:P6c 256*carries + tacc = k*F since the last re-phase
+stt_core:p6_break_carry:fail:P6 negative -- carry never reaches the reload
+stt_core:p6_break_rephase:fail:P6 negative -- trst/thalf do not clear tacc
+stt_core:p6_break_acc:fail:P6 negative -- accumulator advances by F+1
