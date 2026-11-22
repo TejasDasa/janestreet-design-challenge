@@ -98,6 +98,7 @@ class SttProgram:
 # d0/d1 on a single slot and for a program over 32 rows.
 CFG_RANGES = {
     "period":      (1, 0xFFFF),
+    "period_frac": (0, 0xFF),
     "sr_width":    (1, 8),
     "crc16_poly":  (0, 0xFFFF),
     "crc16_width": (1, 16),
@@ -118,10 +119,11 @@ def _rng(name, value):
             f"{name}={value} is outside {lo}-{hi} (docs/SPEC.md section 2)")
 
 
-def _check_config(*, prog, slots, period, shift, fill, sr_width, cload,
+def _check_config(*, prog, slots, period, period_frac, shift, fill, sr_width, cload,
                   c2load, loadk, init_pins, crc16_poly, crc16_width,
                   stuff_n, stuff_slots):
     _rng("period", period)
+    _rng("period_frac", period_frac)
     _rng("sr_width", sr_width)
     _rng("c2load", c2load)
     _rng("loadk", loadk)
@@ -165,14 +167,16 @@ def _check_config(*, prog, slots, period, shift, fill, sr_width, cload,
 
 
 class SttCore:
-    def __init__(self, prog, *, slots, ins=(), period, shift="right", fill="0",
+    def __init__(self, prog, *, slots, ins=(), period, period_frac=0,
+                 shift="right", fill="0",
                  sr_width=8, cload=(8, 0, 0), c2load=0, loadk=0, init_pins=None,
                  crc16_poly=0, crc16_width=16, crc16_reflect=False,
                  crc16_seed_ones=False, stuff_n=0, stuff_ones=False,
                  stuff_slots=()):
         """slots: list of (net, mode) with mode 'pp' or 'od'. ins: nets for in0, in1."""
         _check_config(
-            prog=prog, slots=slots, period=period, shift=shift, fill=fill,
+            prog=prog, slots=slots, period=period, period_frac=period_frac,
+            shift=shift, fill=fill,
             sr_width=sr_width, cload=cload, c2load=c2load, loadk=loadk,
             init_pins=init_pins, crc16_poly=crc16_poly,
             crc16_width=crc16_width, stuff_n=stuff_n, stuff_slots=stuff_slots)
@@ -186,6 +190,17 @@ class SttCore:
         self.crc = 0x1F
         self.link = 0
         self.tcount = period - 1
+        # SPEC 8.4.1 fractional period. F = 0 is SPEC 8.4 exactly: the carry is
+        # always 0 and tacc never leaves 0.
+        self.F = period_frac
+        self.tacc = 0
+        # SPEC 9.1 link. When the NEXT machine has link_in set, this machine's
+        # push goes into that machine's TX FIFO instead of its own RX FIFO.
+        # Set by link.Link, never by a program: a program cannot tell.
+        self.link_out = None
+        # Sticky: a byte this machine pushed was lost. The model's own RX FIFO
+        # is unbounded (SPEC 9), so only a link can set it here.
+        self.rx_ovf = False
         self.pinv = list(init_pins) if init_pins else [1] * len(slots)
         self.name = "stt"
 
@@ -320,7 +335,10 @@ class SttCore:
                     else:
                         self.sr = ((self.sr << 1) | f) & mask
                 elif a == "push":
-                    w.rx_fifo.append(self.sr)
+                    if self.link_out is not None:
+                        self.link_out.push(self, self.sr)
+                    else:
+                        w.rx_fifo.append(self.sr)
                 elif a == "cload":
                     self.cnt = self.cvals[0]
                 elif a == "cload_b":
@@ -383,9 +401,15 @@ class SttCore:
             nxt = self.link if r.f == "ret" else self.p.index[r.f]
         self.row = nxt
         if new_t is not None:
+            # trst / thalf on a passing row: reload and re-phase (SPEC 8.4.1).
             self.tcount = new_t
+            self.tacc = 0
+        elif tick:
+            acc = self.tacc + self.F
+            self.tacc = acc & 0xFF
+            self.tcount = self.P - 1 + (acc >> 8)
         else:
-            self.tcount = self.P - 1 if tick else self.tcount - 1
+            self.tcount = self.tcount - 1
         for (net, mode), v in zip(self.slots, self.pinv):
             if net is None:
                 continue

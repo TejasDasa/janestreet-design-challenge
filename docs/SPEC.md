@@ -48,6 +48,11 @@ row's **action group** and **pin operation** take effect. Control then moves to
 the row's true or false exit. A state machine never stalls and never skips a
 cycle.
 
+State machines share nothing a row can reach (§8.1.1). The one path between
+two of them is a **link** (§9.1). It is configured by the host and carries
+bytes one way, from one machine's `push` into the next machine's TX FIFO.
+With no link configured, every machine is independent.
+
 These terms are used throughout with exactly these meanings, and no synonym is
 used anywhere in this document:
 
@@ -609,6 +614,7 @@ The test is mechanical. **If any row field can invoke it, it replicates.**
 | an action | `push`, `load`, `crc16step`, `stuffrst` | per machine |
 | a test | `fifo`, `stall` | per machine |
 | a pin op | `crcb` | per machine |
+| an action, into another machine's FIFO | `push` with `link_in` set on the next machine (§9.1) | allowed, because configuration picks exactly one writer: no row can make two writers contend |
 | configuration only | the period `P`, the CRC polynomial | may be per machine for other reasons, but not for this one |
 | the host, between machines | the pin assignment chain, the loader | may be shared |
 
@@ -621,6 +627,14 @@ count instead. A third instance should not be a surprise.
 This is a rule about **state machines**, not about the chip. The host byte port
 of §11.2 is shared by all five machines and is not a counterexample: no row can
 invoke it. A row reaches its own FIFO, and the port reaches the FIFOs.
+
+A link (§9.1) is not a counterexample either, though it is the closest thing
+to one. With a link configured, a row in one machine writes another machine's
+TX FIFO. What the rule forbids is arbitration, and arbitration needs two
+writers able to reach one resource on the same cycle. A linked TX FIFO has
+exactly one writer, the upstream machine's `push`. The host's write path to it
+is cut off, and which writer it has is set by configuration, which no row can
+change. One writer means nothing to arbitrate, so nothing waits.
 
 ### 8.2 Ordering that programs can observe
 
@@ -699,6 +713,87 @@ whether the intervening rows passed their tests or failed them. A `trst` or
 **Consequence for programs.** `thalf` is how a program lands a sampling point in
 the middle of a bit cell: reload half a period so the next tick falls at the
 half-bit boundary.
+
+### 8.4.1 Fractional period
+
+**SPECIFIED, NOT YET IMPLEMENTED.** Nothing in this subsection is in the
+models or `rtl2` yet. When it is, its configuration and state move into
+`spec/isa.json` and the generated tables of §2, and this marker goes.
+
+**The problem.** With an integer `P`, a bit rate is `f_clk / P`. The rate
+error is up to `1/(2P)`, which is large exactly where `P` is small: a fast
+protocol, a slow clock, or both. There is one clock for every machine (§11),
+so it cannot be chosen to suit each protocol. Rounding to the nearest integer
+`P`:
+
+| clock | target | ideal `P` | integer `P`, error | `P`, `F`, error |
+|---|---|---|---|---|
+| 50 MHz (template target) | USB LS 1.5 Mbit/s | 33.333 | 33, **+1.01%** | 33, 85, +0.004% |
+| 50 MHz | UART 3 Mbaud | 16.667 | 17, **−1.96%** | 16, 171, −0.008% |
+| 15.625 MHz (FPGA bench) | USB LS | 10.417 | 10, **+4.17%** | 10, 107, −0.013% |
+| 15.625 MHz | UART 115200 | 135.63 | 136, −0.27% | 135, 162, +0.001% |
+
+USB low speed allows ±1.5%. That figure is from memory of the USB 2.0
+specification, Table 7-9, and has not been checked against the document. At
+50 MHz an integer `P` is inside the tolerance, but spends two thirds of it
+before the host's own clock error is counted. On the FPGA bench it is outside
+(`docs/validation.md`, "Exact USB low-speed rate"). A clock that happens to be
+a multiple of the bit rate makes the problem disappear: 48 MHz gives `P` = 32
+for USB exactly. But that only helps one rate at a time, and five machines may
+be running five.
+
+**SPECIFIED, NOT YET IMPLEMENTED — configuration and state.**
+
+| item | kind | width | reset | meaning |
+|---|---|---|---|---|
+| `period_frac` (**F**) | configuration | 8 | 0 | Fractional part of the period, in 1/256 of a cycle. 0–255, all values valid. |
+| `tacc` | state, per machine | 8 | 0 | Phase accumulator. |
+
+**SPECIFIED, NOT YET IMPLEMENTED — the rule.** This modifies the free-running
+reload of §8.4, and only that:
+
+- On a cycle where the timer reads zero and no passing row overrides it, the
+  timer computes `{c, tacc'} = tacc + F` (an 8-bit add with carry out `c`) and
+  reloads to **`P − 1 + c`**. So that period lasts `P + c` cycles.
+- `trst` reloads to `P − 1` and **clears `tacc`**. `thalf` reloads to
+  `P/2 − 1` and **clears `tacc`**. As in §8.4, both apply only on a row whose
+  test passed.
+- On every other cycle the timer decrements and `tacc` holds.
+
+**With `F` = 0 this is §8.4 exactly.** `c` is always 0 and `tacc` never leaves
+0. Every existing program, configuration, measurement and proof is unchanged,
+and `period_frac` reset to 0 is what makes that hold.
+
+**What it guarantees.** It is a phase accumulator, so the extra cycles are
+spread evenly rather than bunched:
+
+- Each period is `P` or `P + 1` cycles, never anything else.
+- Counted from a `trst` with no timer action in between, the *k*-th tick
+  arrives exactly **`kP + ⌊(k−1)F/256⌋`** cycles later. So the average period
+  is `P + F/256`, and the error never accumulates. Each tick lands within one
+  cycle of a grid with that exact period, however long the frame.
+- The rate error is at most `1/(512P)` from rounding `F`. Any residual error
+  is therefore the clock's, not the timer's.
+
+**Why `trst` and `thalf` clear `tacc`.** Every reference program reloads the
+timer at the start of a frame and free-runs inside it: `uart_tx` and the USB
+transmitter `trst` on the row that loads the first byte, `uart_rx` and the USB
+receiver `thalf` on the start edge. Clearing the accumulator there makes every
+frame's tick pattern identical, set by `P` and `F` alone and independent of
+how long the line sat idle beforehand. A program that `trst`s on every bit
+discards the fraction. It is also not using the free-running timer that this
+subsection modifies.
+
+**What it costs a program.** Two consecutive bits can now differ by one cycle,
+because one of them was stretched. Benches that assert **zero** jitter at the
+pins (§8, "What was actually verified") hold only at `F` = 0. With `F` ≠ 0 the
+assertion is that every bit lasts `P` or `P + 1` cycles, and that the
+*k*-th edge after the frame start lands where the formula above says. At
+50 MHz one cycle is 20 ns, against a USB LS bit of 667 ns.
+
+**Hardware.** Eight configuration bits, eight flops, an 8-bit adder and one
+increment on the reload value, per machine. `P − 1 + c` cannot overflow the
+16-bit timer, since `P` ≤ 65535.
 
 ### 8.5 Output timing
 
@@ -868,6 +963,97 @@ drains the FIFO faster than it refills.
 > the overflow rule above is a property of the hardware that the models cannot
 > express. A test that lets the RX FIFO overflow will diverge from the model,
 > correctly: the model kept a byte the hardware dropped.
+
+### 9.1 Links between machines
+
+**SPECIFIED, NOT YET IMPLEMENTED.** Nothing in this subsection is in the
+models or `rtl2` yet. When it is, `link_in` moves into `spec/isa.json` and the
+generated configuration table of §2, and this marker goes.
+
+**What a link is.** A link is a configuration of the FIFOs that already
+exist, not a new unit and not a new row code. Machine *g* can have its TX FIFO
+fed by the machine before it instead of by the host. Then whatever that
+machine `push`es, machine *g* can `load`.
+
+| item | kind | width | reset | meaning |
+|---|---|---|---|---|
+| `link_in` | configuration, per machine | 1 | 0 | 1: this machine's TX FIFO is written by machine (*g* − 1) mod *N*'s `push`, and not by the host. |
+
+*N* is the number of machines, so the links form a fixed ring: 0 → 1 → … →
+*N*−1 → 0. A program is placed on a machine by the host's select at load time
+(§10), so any pipeline of up to *N* stages can be laid out on consecutive
+indices. That is why one fixed direction is enough.
+
+**SPECIFIED, NOT YET IMPLEMENTED — what `link_in` = 1 on machine *g* does.**
+Write *u* = (*g* − 1) mod *N*, the upstream machine.
+
+1. A `push` in machine *u* writes *u*'s shift register into ***g*'s TX FIFO**.
+   *u*'s own RX FIFO is not written.
+2. A host write selecting *g* (§11.2, `wr` = 1) is **ignored**: nothing is
+   pushed. The frame still completes and still reports *g*'s status.
+3. Machine *g* is unchanged. Its `fifo` test and its `load` read its own TX
+   FIFO exactly as in §9, and cannot tell who wrote it.
+4. If *g*'s TX FIFO is full, *u*'s push is **dropped**. *g*'s FIFO is
+   unchanged, the rest of *u*'s row takes effect as normal, and ***u*'s**
+   `rx_ovf` sticky flag sets. This is §2's overflow rule, unchanged. The flag
+   keeps the meaning it always had: a byte this machine pushed was lost. The
+   only new thing is where the byte was headed.
+
+`link_in` = 0, the reset value, is the chip as it is today on every machine.
+
+**SPECIFIED, NOT YET IMPLEMENTED — timing.** A link is the same registered
+FIFO as a host write, so the rules are the FIFO's:
+
+- A byte pushed by *u* in cycle *n* is visible to *g*'s `fifo` test in cycle
+  *n* + 1 at the earliest.
+- Full and empty are judged at the **start** of the cycle. If *g* pops in
+  cycle *n*, that does not make room for a push from *u* in the same cycle:
+  a push onto a FIFO that was full at the start of *n* is dropped. This is
+  what `stt_fifo` already does for the host (`do_wr = wr_en & ~full`).
+- The byte carried is *u*'s shift register as it stands, which is already
+  confined to *u*'s `sr_width`. *g*'s `load` masks it to *g*'s `sr_width`.
+  Linking machines of different widths is defined: the receiver keeps the
+  low bits.
+
+**Why no row code.** All three row-level operations a link needs already
+exist: `push` writes, `load` reads, and `fifo` tests. A link only moves where
+`push` writes to. So it costs **zero row bits**, no code index moves, and
+`isa_bench/freeze_check.py` is unaffected. Spare test codes 11–15 are left
+alone. More usefully, **a program cannot tell whether it is linked.** The
+`uart_rx` that feeds the host today feeds a neighbour unchanged. Every
+existing program that `push`es is a link source, and every one that `load`s
+is a link sink, with no edit.
+
+**No back-pressure, by construction.** *u* cannot see whether *g*'s FIFO has
+room. No test reports it, and §8.1 leaves *u* nowhere to wait in any case. A
+link is a FIFO of depth 4 between two free-running machines, so it obeys one
+rate rule: **over any interval, the downstream machine must drain bytes as
+fast as the upstream machine produces them, give or take four.** Violations
+are not silent: *u*'s `rx_ovf` reports them. As a worked case, a USB
+low-speed receiver produces a byte every 8 bit times, about 5.33 µs at
+1.5 Mbit/s and more when bits are stuffed. A UART transmitter forwarding them
+with 10 bits per byte keeps up indefinitely at 1.875 Mbaud or above. At
+115200 baud, which takes 87 µs per byte, it loses the fifth byte of a packet.
+A test reporting downstream room is the obvious extension and was not taken
+(§16.1).
+
+**Why the upstream machine's RX FIFO is not also written.** Copying to both
+places would let the host watch a link's traffic, which is useful for
+debugging. But the host then has to drain that copy or see `rx_ovf` set for a
+loss that never happened, and `rx_ovf` would stop meaning one thing. Watching
+a link is better done by a third machine, or by not linking.
+
+**What a link is for.** Two things, in order of confidence:
+
+- **Bridging.** One machine speaks one protocol and the next speaks another,
+  with no host in the loop. Examples are USB low-speed receive to UART
+  transmit, UART receive to SPI transmit, and I²C target to UART.
+- **Composing across the 32-row ceiling.** A protocol that does not fit one
+  imem can be split across two machines, but only where its data flows one
+  way as a byte stream. A link carries bytes, not control: the downstream
+  machine cannot signal back, and the two machines' row pointers are
+  unrelated. This is a narrower claim than "programs may exceed 32 rows", and
+  nothing has yet been split to test it (§16.3).
 
 ---
 
@@ -1230,6 +1416,19 @@ distinguishes that from a genuine 0x00 byte by the `rx_ne` bit in `status`,
 which reports the state **before** the frame's pop. This is the same choice §9
 makes for `load` on an empty FIFO: report it, do not invent data.
 
+**SPECIFIED, NOT YET IMPLEMENTED — the port and a linked machine (§9.1).**
+With `link_in` = 1 on machine *g*:
+
+- A frame selecting *g* with `wr` = 1 pushes nothing.
+- Its `tx_full` reports *g*'s TX FIFO, which the upstream machine is filling.
+  So the host can watch the link's occupancy from that bit, though not its
+  contents.
+- A frame selecting the upstream machine *u* reads an RX FIFO that `push` no
+  longer writes, so it stays empty: `rx_ne` reads 0 and `rxdata` reads 0.
+- *u*'s `rx_ovf` is set by a push the link dropped.
+
+No field is added and no bit changes meaning.
+
 **IMPLEMENTED in `rtl2/stt_hostport.v`,** with the pin selects in
 `rtl2/stt_iomux.v`, and verified through the real boundary by
 `rtl2/tb/test_hostport.py`.
@@ -1497,6 +1696,9 @@ synchronizer latency, and the rows to wait them out.
 | **A 33rd row in hardware** | The toolchain rejects it. The structural RTL's 5-bit write pointer wraps and overwrites row 0. | §12 |
 | **Live reprogramming** | §11.1 specifies that the `run` flag is cleared only by `rst_n`, so reprogramming means asserting reset. What a machine does on the first cycle after a reload short of reset is still undefined. | §10, §11.1 |
 | **Power-up before the first clock edge** | Output pin state between power-up and reset is not modelled. | §11 |
+| **Downstream room on a link** | Deliberately not provided. A test code reporting "the next machine's TX FIFO has room" would let an upstream machine that is *generating* data wait for its consumer, and test codes 11–15 are free. It does not help the motivating case: a machine *receiving* from a wire cannot pause the wire, so its only remedy for a slow consumer is a faster consumer. To be revisited if a split program (§9.1) needs it. | §9.1 |
+| **Link topology** | A fixed ring from *g* − 1 to *g*. No arbitrary routing, no fan-out and no fan-in. Fan-in would put two writers on one FIFO, which §8.1.1 forbids. Fan-out is not forbidden, but nothing needs it. | §9.1 |
+| **Configuration chain length** | §8.4.1 and §9.1 append 9 bits to the per-machine configuration register (8 for `period_frac`, 1 for `link_in`), at its high end like the §9 fields before them. A host must shift the new total. Every place that mirrors the bit order moves with it: `rtl2/stt_config.v`, the lockstep harness and the FPGA ROM generator. | §8.4.1, §9.1, §10 |
 
 ### 16.2 Specified but unverified
 
@@ -1505,7 +1707,8 @@ synchronizer latency, and the rows to wait them out.
 | **Format D is hardened and signed off, at 6×4** | CLOSED. `floorplan/runs/RUN_2026-09-18_00-21-34`, five machines, `tt_um_stt` from `rtl2/`, macros on the stripe grid (§14): Magic and KLayout DRC 0, `route__drc_errors` 0, LVS 0 errors on every sub-count, zero antenna violations, 59.35% instance utilization, worst-case IR drop 0.02% (from same-configuration sibling runs; see `docs/validation.md`). Setup **−2.200 ns** at the slow corner, ~45 MHz — a violation of the 50 MHz template target, recorded in §14. Hold met at every corner, worst +0.108 ns. An earlier revision of this row reported setup **+1.678 ns MET** and the flow stopping at `PSM-0069`; both were the *off-grid* floorplan, which cannot be signed off, and are superseded. **This is the 6×4 result; the die is now 8×4 (row below) and nothing has been hardened at 8×4.** |
 | **D is bigger than C** | Synthesis at five machines: D 189,435 µm² and 1862 flops, against C's 152,039 µm² and 1565. `docs/row-format-decision.md` §2 predicted the opposite, because it priced the §9 units as shared; they cannot be (§9). On timing, this row once read "and faster": C −1.266 ns against D +1.678 ns post-route at the slow corner. Both of those runs had the macros off the stripe grid, so the comparison is like for like, but neither design could be signed off. The signed-off, aligned D is **−2.200 ns** (§14); C was never run aligned, so whether D is faster than C *as signable designs* is not known. |
 | **Slew, capacitance and fanout** | Not clean on the signed-off five-machine D design, post-route at the slow corner: **48 max-slew**, **13 max-capacitance**, **622 max-fanout**. Routing, setup/hold and all signoff checks are clean; these are not. Broken down rather than totalled: **320 of the 622 fanout violations are one repeated structure inside the vendored macro** — `SLICE[n].ROW_AND` and `SLICE[n].SELBUF`, 16 slices x 2 cells x 10 instances, every one driving 33 loads against a limit of 8. Nothing in our netlist can buffer those. **That is CFGMEM_IHP16 as shipped, not this design**, confirmed independently: `pdn_test` — one machine, a different top and a different floorplan — reports **64** of them with two macros, same fanout 33, same limit 8, same −25 slack. It is exactly **32 per macro instance** (16 slices x 2 cells) and scales with macro count alone: 2 macros → 64, 10 macros → 320. A reviewer seeing 622 should read 320 of them as a characteristic of the vendored macro. Of the 302 that are ours, **162 are at fanout 9, one load over**, and the rest sit between 10 and 17. So this is a long tail of small overages plus one vendored structure, not a missing buffer tree: the worst single net we own is 9 loads over, and `u_imem.do_tile` — which an earlier revision of this row named as the concentration, from the *unaligned* design — accounts for exactly 1 slew, 1 cap and 1 fanout violation here. `RUN_POST_GRT_DESIGN_REPAIR` and `RUN_POST_GRT_RESIZER_TIMING` were tried and do **not** close the tail: fanout went 622 → 624 while slew went 48 → 97 and setup slack −2.200 → −2.798. A synthesis-level fanout constraint was tried and is **not** a lever: `MAX_FANOUT_CONSTRAINT` writes `set_max_fanout` into the SDC, which the OpenROAD steps consume, but never reaches yosys — taking it 10 → 8 left the netlist **byte-identical** and every metric unchanged, and the checker was already using the liberty's `default_max_fanout : 8` regardless. So the 302 are not a constraint that is merely set too loose. |
-| **The die is now 8×4, and nothing has been measured there** | OPEN. The competition organizers have moved the die from 6×4 to 8×4 tiles. Every physical number in this repository — five machines, six failing global routing, −2.200 ns, 59.35% utilization, the macro grid origin — was measured at 6×4 (1289.28 × 710.64 µm, 0.916 mm²) and is a 6×4 result. What is known about 8×4 is from `docs/area-study.md` §1.1: it is **not** in the stock cmos5l tile table, it needs the custom support-tools branch (`kdp1965/tt-support-tools`, `cmos-8x4`), and its die by analogy with 6×4 would be 1724.16 × 710.64 µm (1.23 mm², +34%) — **inference from the table's pattern, not a measured value**. Whether that buys a sixth machine, wider units, or nothing is unmeasured: the 6×4 ceiling was routing, not area (row "Multi-state-machine floorplan" below), so the extra area does not by itself say anything. |
+| **The die is now 8×4** | MEASURED, with one caveat. The competition organizers moved the die from 6×4 to 8×4 tiles. 8×4 is **not** in the stock cmos5l tile table, and the die used here, 1724.16 × 710.64 µm, comes from the unofficial `kdp1965/tt-support-tools` `cmos-8x4` branch (`docs/area-study.md` §1.1). Same flow and settings as the signed-off 6×4 run (`floorplan/full.sh`, tree D, macros on the stripe grid, four columns): **eight machines** exit 0 with Magic DRC, KLayout DRC, LVS, router DRC and antenna all 0, setup **+0.647 ns** at the slow corner, hold +0.183 ns, 73.2% utilization (`runs/full_8x4_8_hold02`). That run needed `PL_RESIZER_HOLD_SLACK_MARGIN` 0.2; at the default it missed hold by 4 ps at the fast corner and the flow failed. **Five machines** exit 0, all checks 0, setup **+2.406 ns**, hold +0.108 ns, 44.4% utilization (`runs/full_8x4_5`). The caveat: both runs use LibreLane's own pin placement, not Tiny Tapeout's 8×4 pin template, so neither is yet a submission layout. Every other physical number in this document is 6×4. |
+| **Links and the fractional period** | SPECIFIED, NOT IMPLEMENTED (§9.1, §8.4.1). In neither the models nor `rtl2`. The order is the one §0 implies: the models first, since they are authoritative; then a bridge program run against device models; then `rtl2` in lockstep; then formal properties for the timer's `kP + ⌊(k−1)F/256⌋` claim and the link's one-writer claim; then FPGA. Hardware cost is estimated, not synthesised: 17 flops and an 8-bit adder per machine, plus a 2:1 byte mux on each TX FIFO write port. |
 | **Signoff DRC and LVS** | CLOSED on the aligned five-machine D design at 6×4 (row "Format D is hardened" above): DRC 0 from Magic, KLayout and the router, LVS 0 errors on every sub-count. An earlier state of this row recorded LVS failing with exactly 2 unmatched pins, `VPWR` and `VGND`, in both formats (`RUN_2026-09-17_16-23-34`); that was the off-grid macro placement of §14 and `PSM-0069` below, not a wiring fault, and aligning the macros removed it. |
 | **`PSM-0069`** | **FIXED.** Cause: the macro power pin columns sat 2.88 um -- exactly `CORE_X0` -- off pdngen's stripe grid, so the full-height stripes `ExtendPowerStripes` drew on them coincided with no tile stripe, got no rail vias and were electrically isolated. PSM was reporting that correctly. `X0` in `floorplan/gen_config.py` was carried over from `pdn_test`, whose core origin differs; it is now derived as `TILE_X0 - PIN_OFF` and an assertion fails loudly if any pin column leaves the grid. With the macros aligned, IR-drop analysis runs and passes: `PSM-0040 All shapes on net VPWR are connected`, worst-case IR drop **1.92e-04 V (0.02%)** on VPWR at the typical corner, total power 8.49 mW, and zero `PSM-0038`/`PSM-0039`/`PSM-0069`. The plugin printed `pin column at x=... is 2.880 um off the nearest tile stripe` for all 24 columns in every affected run, in both C and D, and it went unread. |
 | **Alignment also recovered routing resource** | Aligning the macros raised Metal4 routing resource from 95,479 to 105,560 (+10.6%) and lowered global-routing overflow (Metal2 1174 -> 1107, Metal3 389 -> 352), because the off-grid stripes had been occupying tracks that duplicated pdngen's own. The misalignment cost routing resource as well as power connectivity. |
@@ -1515,7 +1718,7 @@ synchronizer latency, and the rows to wait them out.
 | **Instruction-memory load handshake in testbenches** | CLOSED, with a directed test. The loader raises `imem_ld_busy` on `uo_out[0]` and the host must not present a bit while it is high (SPEC section 10). A testbench that samples `uo_out` in the same delta as the clock edge reads the flag as it was BEFORE the edge, so a busy that has just risen reads as idle and exactly one bit is lost at every 32-bit word boundary: word N lands as word N shifted right by N. Row 0 survives, so the machine starts and then executes a zeroed row -- it looks alive and drives nothing. `rtl2/tb/test_imemload.py` (`make rtl2-imemload`) reads the CFGMEM contents back and compares word for word for five programs, and names the mechanism when it fails. Removing the settle again makes it fail. |
 | **Input-side setup and hold** | NOT MEASURED. Everything in `docs/skew-report.md` is output-to-output. Whether a pin a machine *reads* -- MISO, TDO, SDA when the target drives it -- meets setup at the first flop of the §8.3 synchronizer under real cell and routing delay is a separate question that the output measurement says nothing about. The margins are expected to be similarly large, since the synchronizer already imposes a two-cycle reaction delay, but expected is not measured. |
 | **Inter-pin skew** | CLOSED for outputs, **by simulation**. Measured on the signed-off gate netlist with its own SDF back-annotated, at both corners, 6000 clocks per program (`docs/skew-report.md`, `rtl2/tb/run_skew.py`). Worst skew anywhere **0.707 ns**, at the slow corner: SPI MOSI-SCK, JTAG TDI-TCK and USB D+/D- all 0.707 ns slow / 0.451 ns typ, I2C SDA-SCL 0.681 / 0.402, JTAG TCK-TMS 0.297 / 0.191. Every pair is worse at the slow corner than at the typical one, which is what delay-driven skew must do. Every pair passes with two to three orders of magnitude of margin, because skew does not compare against a setup requirement directly -- it erodes the separation the program creates. The SPI program puts MOSI 15 cycles (~333 ns) ahead of the SCK rise, so setup at the pin is ~332 ns against the 1 ns a W25Q128JV requires (t_DVCH, W25Q128JV-DTR datasheet Revision C, 27 March 2018 per its revision history); I2C is 0.681 ns of skew against t_SU;DAT of 250 ns (UM10204 Rev 7.0). The measurement carries its own non-zero reference -- per-pin clock-to-output of 2660-3367 ps slow and 1636-2087 ps typ -- and `test_skew.py` fails if any pin reads zero, so the Icarus quantization that once reported zero skew everywhere cannot return silently. These figures are for OUTPUT pins only; the input side is the row above and is NOT MEASURED. The I2C figure rests on two transitions per pin, both in the START condition, because no I2C target is attached to release the bus. This entry previously read CLOSED statically, and the static estimate it carried was optimistic by 2.3x on JTAG TCK-TMS and reported the typical corner as worse than the slow one; see docs/writeup.md 4.3 entries 13 and 14. |
-| **Multi-state-machine floorplan** | SETTLED at five **at 6×4**, in both formats; REOPENED by the move to 8×4 (row above), where it has not been run. C and D each place and route ten macros and five machines with zero router DRC errors. Six fails global routing in both: in D it finishes with **2,846 GCells of overflow** (Metal2 1,973 at 50.2% usage, Metal3 664 at 54.1%, Metal4 209 at 13.1%), against C's failure at far lower layer usage. D is larger per machine than C (§9), so six was never going to come back — and it did not. **Five machines is the answer at 6×4, measured in the format that ships.** |
+| **Multi-state-machine floorplan** | SETTLED at five **at 6×4**, in both formats. At 8×4, eight route and sign off (row above), so area is no longer what limits the machine count; the choice is to spend it on links and the fractional timer (row below) rather than more machines. C and D each place and route ten macros and five machines with zero router DRC errors. Six fails global routing in both: in D it finishes with **2,846 GCells of overflow** (Metal2 1,973 at 50.2% usage, Metal3 664 at 54.1%, Metal4 209 at 13.1%), against C's failure at far lower layer usage. D is larger per machine than C (§9), so six was never going to come back — and it did not. **Five machines is the answer at 6×4, measured in the format that ships.** |
 | **The structural RTL** | `rtl/` was written to measure area. It implements the *previous* row format (21-bit, 5-bit target, palette) and has never passed a functional test. **It is not an implementation of this specification and is not a gap in one.** Everything it lacks -- no `run` flag, an input tap that collides with the control pins, and an `stt_imem_cfgmem.v` that drives a one-hot `WROW` as though CFGMEM_IHP16 were a random-access array rather than a shift chain -- is a property of that tree, not of this document. `rtl2/` implements all of it. `rtl/stt_core` also carries `fixed_entry_i[*]`, an external-palette input that is dead with the palette gone and would appear as 13 disconnected pins in a hardened design; `rtl2/stt_core` does not have it. |
 
 ### 16.3 Reachable but unexercised
@@ -1524,6 +1727,7 @@ synchronizer latency, and the rows to wait them out.
 |---|---|
 | **`crc_lfsr16` and `bit_stuffer` have never run on anything physical** | Both are implemented, reachable through the §9 reserved codes, and exercised in simulation -- and neither has run on hardware. The USB work did **not** change that, which is worth stating because it would be easy to assume otherwise: the token uses the 5-bit per-machine CRC, not the wide one, and the receiver destuffs with the `c2` countdown rather than the unit, since USB's rule is a run of ones and a counter is enough (§16.0). The unit's value is in-loop run detection on RECEIVED data, which is CAN's case, and CAN has not been run on hardware either. |
 | **The 32-row ceiling** | The I²C target (`docs/i2c-target.md`) sits at **31 of 32** encoded rows, one trampoline included; JTAG at 25 and CAN and USB LS receive at 24. The next row costs a third and fourth tile, not one row (§12). No protocol in the conformance set exceeds 32, but the ceiling does bind: the software-stuffing CAN variant in `isa_bench/can_soft.py` needs 54 rows and is unimplementable because of it. |
+| **Composing a protocol across two machines** | §9.1 claims a protocol whose data flows one way as a byte stream can be split across linked machines to get past 32 rows. Nothing has been split. Until something has, this is a claim about the mechanism, not a demonstrated capability. |
 | **I²C START/STOP timing** | Six timer mutants survive. They change pin timing but never below the bit-period minimum, because those rows govern setup and hold intervals that I²C specifies separately (`t_SU;STA`, `t_HD;STA`, `t_SU;STO`) and the benchmark does not check. |
 
 ### 16.4 How this document can go wrong

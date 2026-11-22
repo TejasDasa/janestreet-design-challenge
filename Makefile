@@ -197,6 +197,7 @@ check: spec-check
 	@$(MAKE) --no-print-directory check-usb-rx
 	@$(MAKE) --no-print-directory check-latency
 	@$(MAKE) --no-print-directory check-i2c-target
+	@$(MAKE) --no-print-directory check-links
 	@python3 scripts/check_area.py $(filter-out $(addprefix $(BUILD)/,$(addsuffix .log,$(COMB_RUNS))),$(wildcard $(BUILD)/*.log))
 	@for r in $(COMB_RUNS); do \
 	   test -f $(BUILD)/$$r.log && python3 scripts/check_area.py $(BUILD)/$$r.log --comb-ok || true; \
@@ -233,6 +234,13 @@ check-latency:
 	@python3 isa_bench/latency_check.py
 
 .PHONY: check-i2c-target
+# SPEC 8.4.1 (fractional period) and 9.1 (links), in the models only: neither
+# is in rtl2 yet. Includes a USB LS receiver bridged to a UART transmitter.
+.PHONY: check-links
+check-links:
+	@cd isa_bench && out=`python3 link_check.py` || { echo "$$out"; exit 1; }; \
+	  echo "$$out" | tail -1
+
 check-i2c-target:
 	@python3 isa_bench/i2c_target_check.py
 

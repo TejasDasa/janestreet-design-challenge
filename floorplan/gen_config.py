@@ -1,5 +1,5 @@
 """Generate floorplan/config.json: NSM state machines, 2 CFGMEM_IHP16 macros each,
-on the measured 6x4 Tiny Tapeout die.
+on a Tiny Tapeout die: 6x4 by default, 8x4 with TILES=8x4 in the environment.
 
 Usage: gen_config.py [NSM] [DENSITY] [HHALO] [VHALO] [LAYOUT]
        LAYOUT is "interleaved" (default) or "grouped".
@@ -37,6 +37,7 @@ column pitch is rounded UP to the next multiple of the stripe pitch (331.20 /
 331.20 = 1095.99; four would need 1455.67.
 """
 import json
+import os
 import re
 import sys
 
@@ -77,6 +78,12 @@ THREADS = (int(sys.argv[10]) if len(sys.argv) > 10 else 4) or None
 # considers legal and the checker does not -- which is precisely the 162
 # violations at fanout 9. 0 keeps LibreLane's default.
 MAXFAN  = int(sys.argv[11]) if len(sys.argv) > 11 else 0
+# Hold margin the resizer targets after CTS, in ns (LibreLane default 0.1). At
+# 8x4 with eight machines, 0.1 left two flop-to-flop paths at -4.3 and -3.5 ps
+# at the fast corner once post-route parasitics were extracted -- the flow's only
+# hard error on that run, with +1.22 ns of setup slack to spend. Environment
+# rather than a 12th positional argument; unset keeps the default.
+HOLD_MARGIN = os.environ.get("HOLD_MARGIN")
 assert LAYOUT in ("interleaved", "grouped"), LAYOUT
 
 # ---------------------------------------------------------------- the top
@@ -97,8 +104,17 @@ def gen_top(nsm):
     return body.count("\n")
 
 
-# --- die, from the hardened TT template at tiles: "6x4" (docs/area-study.md 1.3)
-DIE_W, DIE_H = 1289.28, 710.64
+# --- die. 6x4 is from the hardened TT template (docs/area-study.md 1.3). 8x4 is
+# not in the stock cmos5l tile table; it is from prism's tt_8x4/ (the template the
+# kdp1965/tt-support-tools cmos-8x4 branch installs): tile_sizes_8x4.yaml gives
+# "0 0 1724.16 710.64", and tt_block_8x4_pgvdd.def has the same 186 rows from the
+# same origin (2.88, 3.78) as the 6x4 DEF, 3580 sites wide instead of 2674. Same
+# height, same core origin, so the PDN stripe grid and the macro x derivation
+# below carry over unchanged; only the width grows.
+TILES = os.environ.get("TILES", "6x4")
+DIES = {"6x4": (1289.28, 710.64), "8x4": (1724.16, 710.64)}
+assert TILES in DIES, f"TILES={TILES}: known {sorted(DIES)}"
+DIE_W, DIE_H = DIES[TILES]
 ROW_H, SITE_W = 3.78, 0.48
 BOT_MULT, TOP_MULT, LR_MULT = 1, 1, 6          # the TT template's values
 CORE_X0 = LR_MULT * SITE_W                     # 2.88
@@ -126,7 +142,10 @@ TILE_X0  = 53.99                # pdngen's first vertical stripe on this die
 PIN_OFF  = 11.44                # first VPWR pin, macro-relative (CFGMEM_IHP16.lef)
 X0 = round(TILE_X0 - PIN_OFF, 2)          # 42.55
 COL_PITCH = VPITCH * 8          # 359.68: smallest multiple of VPITCH >= MACRO_W
-COLS = [X0 + i * COL_PITCH for i in range(3)]
+# As many columns as fit: 3 at 6x4 (a fourth would reach 1452.79), 4 at 8x4.
+NCOLS = int((CORE_X0 + CORE_W - X0 - MACRO_W) // COL_PITCH) + 1
+assert (NSM + 1) // 2 <= NCOLS, f"NSM={NSM} needs {(NSM + 1) // 2} macro columns; {TILES} fits {NCOLS}"
+COLS = [X0 + i * COL_PITCH for i in range(NCOLS)]
 
 # --- y placement
 def rows_to(um):
@@ -256,6 +275,7 @@ cfg = {
     # trades wall clock for finishing.
     "OPENROAD_THREADS": THREADS,
     **({"MAX_FANOUT_CONSTRAINT": MAXFAN} if MAXFAN else {}),
+    **({"PL_RESIZER_HOLD_SLACK_MARGIN": float(HOLD_MARGIN)} if HOLD_MARGIN else {}),
     "RUN_POST_GRT_DESIGN_REPAIR": bool(REPAIR),
     "RUN_POST_GRT_RESIZER_TIMING": bool(REPAIR),
     "RUN_IRDROP_REPORT": SIGNOFF != 1,
@@ -277,9 +297,10 @@ json.dump(cfg, open("config.json", "w"), indent=2)
 
 macro_area = len(instances) * MACRO_W * MACRO_H
 core_area = CORE_W * CORE_H
+print(f"tiles={TILES}  die={DIE_W} x {DIE_H}")
 print(f"NSM={NSM}  macros={len(instances)}  layout={LAYOUT}  density={DENSITY}%  "
       f"halo={HHALO}/{VHALO}")
-print(f"  allow_congestion={ALLOW}  signoff_drc={SIGNOFF}  post_grt_repair={REPAIR}  threads={THREADS}  max_fanout={MAXFAN or 'default'}")
+print(f"  allow_congestion={ALLOW}  signoff_drc={SIGNOFF}  post_grt_repair={REPAIR}  threads={THREADS}  max_fanout={MAXFAN or 'default'}  hold_margin={HOLD_MARGIN or 'default'}")
 print(f"  tree: {TREE} -- " + ("rtl2/, the frozen format, top tt_um_stt"
       if TREE == "D" else f"rtl/, top regenerated from stt_chip.v ({lines} lines)"))
 print(f"  core: {CORE_W} x {CORE_H} = {core_area:.0f} um2 "

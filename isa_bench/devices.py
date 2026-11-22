@@ -47,8 +47,11 @@ class UartMonitor:
         if self.start is None and self.prev == 1 and v == 0:
             self.start, self.bits, self.edges = t, [], [t]
         if self.start is not None:
-            k, r = divmod(t - self.start, self.P)
-            if r == self.P // 2:
+            # Sample mid-bit. Written as a sample TIME rather than a remainder
+            # so that the period may be fractional (SPEC 8.4.1); for an integer
+            # period, floor(k*P + P/2) = k*P + P//2, which is what it was.
+            k = len(self.bits)
+            if t - self.start == int(k * self.P + self.P / 2):
                 self.bits.append(v)
                 if k == 9:
                     start_ok = self.bits[0] == 0
