@@ -112,6 +112,7 @@ def gen_top(nsm):
 # height, same core origin, so the PDN stripe grid and the macro x derivation
 # below carry over unchanged; only the width grows.
 TILES = os.environ.get("TILES", "6x4")
+TT_PINS = os.environ.get("TT_PINS", "1") != "0"
 DIES = {"6x4": (1289.28, 710.64), "8x4": (1724.16, 710.64)}
 assert TILES in DIES, f"TILES={TILES}: known {sorted(DIES)}"
 DIE_W, DIE_H = DIES[TILES]
@@ -245,6 +246,16 @@ cfg = {
     "VDD_PIN": "VPWR",
     "GND_PIN": "VGND",
     "RT_MAX_LAYER": "Metal4",
+    # Tiny Tapeout's pin template and the settings its stock config.json fixes
+    # ("DO NOT CHANGE ANYTHING BELOW THIS POINT"). Without the template LibreLane
+    # places pins itself and precheck rejects the layout. TT_PINS=0 restores
+    # the old free pin placement, for comparison with earlier runs only.
+    **({"FP_DEF_TEMPLATE": f"dir::tt/tt_block_{TILES}_pgvdd.def",
+        "IO_PIN_H_LENGTH": 2,
+        "IO_PIN_V_LENGTH": 2,
+        "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": 0,
+        "MAGIC_DEF_LABELS": 0,
+        "MAGIC_WRITE_LEF_PINONLY": 1} if TT_PINS else {}),
     "PDN_VERTICAL_LAYER": "Metal4",
     "PDN_HORIZONTAL_LAYER": "TopMetal1",
     "PDN_RAIL_LAYER": "Metal1",
@@ -297,7 +308,7 @@ json.dump(cfg, open("config.json", "w"), indent=2)
 
 macro_area = len(instances) * MACRO_W * MACRO_H
 core_area = CORE_W * CORE_H
-print(f"tiles={TILES}  die={DIE_W} x {DIE_H}")
+print(f"tiles={TILES}  die={DIE_W} x {DIE_H}  pins={'TT template' if TT_PINS else 'LibreLane'}")
 print(f"NSM={NSM}  macros={len(instances)}  layout={LAYOUT}  density={DENSITY}%  "
       f"halo={HHALO}/{VHALO}")
 print(f"  allow_congestion={ALLOW}  signoff_drc={SIGNOFF}  post_grt_repair={REPAIR}  threads={THREADS}  max_fanout={MAXFAN or 'default'}  hold_margin={HOLD_MARGIN or 'default'}")
