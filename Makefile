@@ -184,6 +184,7 @@ spec:
 	@python3 spec/conformance.py
 
 check: spec-check
+	@$(MAKE) --no-print-directory check-src
 	@$(MAKE) --no-print-directory rtl2-isa-check
 	@$(MAKE) --no-print-directory rtl2-latch
 	@$(MAKE) --no-print-directory rtl2-latch-tt
@@ -221,6 +222,14 @@ check-config:
 # decodes the emitted stream and checks it against the widths the RTL computes
 # for its own shift registers. A stream N bits short scales the timer period
 # by 2^N, which is silent. FPGA bring-up only, but cheap and pure Python.
+.PHONY: src check-src
+# Tiny Tapeout reads src/ only. It is generated from rtl2/, never edited:
+# `make src` copies, `make check-src` fails if a copy or info.yaml drifts.
+src:
+	@python3 scripts/sync_src.py
+check-src:
+	@python3 scripts/sync_src.py --check
+
 .PHONY: check-fpga-rom
 check-fpga-rom:
 	@python3 scripts/check_fpga_rom.py

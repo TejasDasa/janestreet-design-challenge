@@ -1,56 +1,66 @@
 # Tiny Tapeout project information
 project:
-  title:        ""      # Project title
-  author:       ""      # Your name
+  title:        "STT: a programmable protocol emulator"      # Project title
+  author:       "Tejas Dasa"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  ""      # One line description of what your project does
+  description:  "Five firmware state machines, one 32-bit row per clock, that bit-bang UART, SPI, I2C, JTAG, USB LS and more on any pin"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
-  clock_hz:     0       # Clock frequency in Hz (or 0 if not applicable)
+  clock_hz:     50000000       # Clock frequency in Hz (or 0 if not applicable)
 
   # How many tiles your design occupies? A single tile is about 202x155 uM.
-  tiles: "1x1"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4, 6x4 or 8x4
+  tiles: "8x4"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4, 6x4 or 8x4
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
-  top_module:  "tt_um_example"
+  top_module:  "tt_um_stt"
 
   # List your project's source files here.
   # Source files must be in ./src and you must list each source file separately, one per line.
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
-    - "project.v"
+    - "stt_config.v"
+    - "stt_imem.v"
+    - "stt_core.v"
+    - "stt_top.v"
+    - "stt_array.v"
+    - "stt_fifo.v"
+    - "stt_hostbuf.v"
+    - "stt_hostport.v"
+    - "stt_iomux.v"
+    - "stt_chip.v"
+    - "tt_um_stt.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: ""
-  ui[1]: ""
-  ui[2]: ""
-  ui[3]: ""
-  ui[4]: ""
-  ui[5]: ""
-  ui[6]: ""
-  ui[7]: ""
+  ui[0]: "load: imem enable / run: input pin 0"
+  ui[1]: "load: config enable / run: input pin 1"
+  ui[2]: "load: pin-assign enable / run: input pin 2"
+  ui[3]: "run: input pin 3"
+  ui[4]: "load: serial data / run: input pin 4"
+  ui[5]: "run: input pin 5"
+  ui[6]: "run: input pin 6"
+  ui[7]: "run: input pin 7"
 
   # Outputs
-  uo[0]: ""
-  uo[1]: ""
-  uo[2]: ""
-  uo[3]: ""
-  uo[4]: ""
-  uo[5]: ""
-  uo[6]: ""
-  uo[7]: ""
+  uo[0]: "load: imem busy / run: output pin 0"
+  uo[1]: "run: output pin 1"
+  uo[2]: "run: output pin 2"
+  uo[3]: "run: output pin 3"
+  uo[4]: "run: output pin 4"
+  uo[5]: "run: output pin 5"
+  uo[6]: "run: output pin 6"
+  uo[7]: "run: output pin 7"
 
   # Bidirectional pins
-  uio[0]: ""
-  uio[1]: ""
-  uio[2]: ""
-  uio[3]: ""
-  uio[4]: ""
-  uio[5]: ""
-  uio[6]: ""
-  uio[7]: ""
+  uio[0]: "run: I/O pin 8"
+  uio[1]: "run: I/O pin 9"
+  uio[2]: "run: I/O pin 10"
+  uio[3]: "run: I/O pin 11"
+  uio[4]: "run: I/O pin 12"
+  uio[5]: "load: machine select bit 0 / run: I/O pin 13"
+  uio[6]: "load: machine select bit 1 / run: I/O pin 14"
+  uio[7]: "load: machine select bit 2 / run: I/O pin 15"
 
 # Do not change!
 yaml_version: 6
