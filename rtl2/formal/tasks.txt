@@ -1,0 +1,40 @@
+# sbyfile:task:expected(pass|fail):description
+# Negative tasks MUST fail; that is what makes the positive result mean something.
+stt_core:p1:pass:P1 branch resolver agrees with SPEC 5 for every input
+stt_core:p1_break_ret:fail:P1 negative -- RET on the true exit only
+stt_core:p1_break_skip:fail:P1 negative -- SKIP exits swapped
+stt_core:p2:pass:P2 action groups mutually exclusive for every row word
+stt_core:p2_break:fail:P2 negative -- push also decoded from the clr+shift code
+stt_core:p3_a:pass:P3a variable bit-selects in range
+stt_core:p3_b:pass:P3b unassigned test codes never pass
+stt_core:p3_c:pass:P3c a row writes at most one slot
+stt_core:p3_d:pass:P3d documented no-ops write nothing
+stt_core:p3_e:pass:P3e a row that does not fire changes no state
+stt_core:p3_b_break:fail:P3b negative -- unassigned test codes pass
+stt_core:p3_c_break:fail:P3c negative -- write also clobbers slot 0
+stt_core:p3_d_break:fail:P3d negative -- d0 on a single slot writes
+stt_core:p3_e_break:fail:P3e negative -- sr updates without firing
+stt_core:p3_srwidth:fail:P3 without the sr_width precondition -- the SPEC 16.1 gap
+stt_fifo:p4_a:pass:P4a never holds more than its depth
+stt_fifo:p4_b:pass:P4b flags match occupancy exactly
+stt_fifo:p4_c:pass:P4c overflow and underflow are no-ops
+stt_fifo:p4_d:pass:P4d sticky flags never clear
+stt_fifo:p4_break_full:fail:P4 negative -- full without the wrap-bit check
+stt_fifo:p4_break_ovwr:fail:P4 negative -- push accepted when full
+stt_fifo:p4_break_sticky:fail:P4 negative -- overflow flag not sticky
+stt_core:p5_lemma:pass:P5 lemma -- a half-period reload never exceeds a full one
+stt_core:p5_a_w8:pass:P5a timer never exceeds P-1 (PROVED, TIMER_W=8)
+stt_core:p5_b_w8:pass:P5b exactly P cycles between undisturbed ticks (PROVED, TIMER_W=8)
+stt_core_bmc:p5_a_bmc:pass:P5a at the real width of 16 (BOUNDED, depth 80)
+stt_core_bmc:p5_b_bmc:pass:P5b at the real width of 16 (BOUNDED, depth 80)
+stt_core:p5_c:pass:P5c a timer action on a failing row changes nothing
+stt_core:p5_break_fire:fail:P5 negative -- trst/thalf apply on failing rows
+stt_core:p5_break_wrap:fail:P5 negative -- no reload at zero
+stt_core:p5_break_period:fail:P5 negative -- reload one short
+stt_core:p5_period:fail:P5 without the P >= 2 precondition -- the SPEC 16.1 gap
+stt_core:p6_a_w8:pass:P6a fractional timer never exceeds P (PROVED, TIMER_W=8)
+stt_core:p6_b_w8:pass:P6b every undisturbed period is P + carry (PROVED, TIMER_W=8)
+stt_core:p6_c:pass:P6c 256*carries + tacc = k*F since the last re-phase
+stt_core:p6_break_carry:fail:P6 negative -- carry never reaches the reload
+stt_core:p6_break_rephase:fail:P6 negative -- trst/thalf do not clear tacc
+stt_core:p6_break_acc:fail:P6 negative -- accumulator advances by F+1
