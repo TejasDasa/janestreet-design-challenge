@@ -192,3 +192,97 @@ async def hostport(dut):
     dut._log.info(f"tx_full across six writes into a depth-4 FIFO: {fulls}")
 
     dut._log.info("host port verified through the real boundary")
+
+
+def pop_once_program():
+    """Wait for in0 to go high, pop ONE byte from the TX FIFO, then halt.
+    Gives the test a pop it controls to the clock."""
+    from stt import Row, SttProgram, SttCore
+    from rowformat import Format
+    prog = SttProgram([
+        Row("W",    "in0h",   "POP"),
+        Row("POP",  "fifo",   "HALT", act=["load"]),
+        Row("HALT", "always", "HALT"),
+    ])
+    core = SttCore(prog, slots=[("x", "pp")], ins=["go"], period=4)
+    words = list(Format("single5", "grouped", tgt_bits=8).encode(prog)["packed"])
+    return core, words
+
+
+@cocotb.test()
+async def hostport_status_is_exact(dut):
+    """SPEC 11.2: tx_full = 1 in a frame's status <=> that frame's write was
+    NOT committed -- even when the machine pops between the status capture
+    (frame clock 3) and the commit (frame clock 15).
+
+    The first implementation committed whenever the FIFO had room on the last
+    clock, so this pop let a write land after the host was told it was
+    dropped, and a host that retried queued the byte twice. Found by
+    examples/ws2812.py, which retries against a machine draining its FIFO.
+    """
+    POP_SM, GO_PIN = 3, 5                      # machine 3; its in0 on ui_in[5]
+    core, words = pop_once_program()
+    plan = PinPlan()
+    for m in range(NSM):
+        for i in range(NIN):
+            plan.read(m, i, GO_PIN if m == POP_SM else 0)
+    plan.host_port(dout_pin=DOUT_PIN, stb_pin=STB_PIN, din_pin=DIN_PIN)
+    progs = [None] * NSM
+    progs[POP_SM] = core.p
+    sel, nsel = plan.chain(progs)
+
+    cocotb.start_soon(Clock(dut.clk, PERIOD_NS, unit="ns").start())
+    dut.ena.value = 1
+    dut.ui_in.value = 0
+    dut.uio_in.value = 0
+    dut.rst_n.value = 0
+    for _ in range(3):
+        await RisingEdge(dut.clk)
+    dut.rst_n.value = 1
+    await RisingEdge(dut.clk)
+    await settle(dut)
+
+    dut.uio_in.value = POP_SM << 5
+    await RisingEdge(dut.clk)
+    await settle(dut)
+    await shift_ctl(dut, 1, config_word(core), CFG_BITS, "cfg")
+    padded = words + [0] * (STT_ROWS - len(words))
+    bits = 0
+    for i, word in enumerate(padded):
+        bits |= word << (32 * i)
+    await shift_ctl(dut, 0, bits, 32 * len(padded), "imem")
+    await shift_ctl(dut, 2, sel, nsel, "pinsel")
+    dut.uio_in.value = 0
+    await idle(dut, 4)
+
+    async def write(data, go_from=None):
+        """A write frame; from clock `go_from` on, hold GO_PIN high."""
+        word = ((POP_SM & 7) << 13) | (1 << 12) | ((data & 0xFF) << 4)
+        out, go = 0, 0
+        for n, k in enumerate(range(15, -1, -1)):
+            if go_from is not None and n >= go_from:
+                go = 1
+            dut.ui_in.value = ((1 << STB_PIN) | (((word >> k) & 1) << DIN_PIN)
+                               | (go << GO_PIN))
+            await settle(dut)
+            out = (out << 1) | ((i_(dut.uo_out, "uo_out") >> DOUT_PIN) & 1)
+            await RisingEdge(dut.clk)
+            await settle(dut)
+        dut.ui_in.value = go << GO_PIN
+        await idle(dut, 2)
+        return (out >> 2) & 1
+
+    fulls = [await write(0x10 + i) for i in range(4)]
+    assert fulls == [0, 0, 0, 0], f"filling a depth-4 FIFO reported {fulls}"
+    # The race: status captured with the FIFO full, then the machine pops.
+    raced = await write(0xEE, go_from=4)
+    assert raced == 1, "the frame should report tx_full: it was full at capture"
+    await idle(dut, 8)                         # GO stays high; machine has halted
+    after = await write(0xDD)
+    assert after == 0, (
+        "the write that reported tx_full = 1 was committed anyway: the FIFO "
+        "was full again on the next frame (SPEC 11.2 says tx_full = 1 means "
+        "the write was dropped)")
+    last = await write(0xCC)
+    assert last == 1, "after one pop and one accepted write the FIFO is full"
+    dut._log.info("tx_full = 1 means dropped, even across a mid-frame pop")

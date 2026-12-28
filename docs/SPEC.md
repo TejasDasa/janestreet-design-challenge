@@ -1421,10 +1421,21 @@ abandoned frame has no effect.
 frame.** §9 drops the incoming byte rather than the oldest queued one, and the
 TX FIFO's overflow flag is not among the four status bits. What the host gets
 instead is `tx_full` in that frame's own `status`, captured **before** the write
-lands: if it reads 1, the write just sent was dropped. That is enough for flow
-control and costs no extra pin, but it is a report after the fact, not a
-handshake — a host that wants never to lose a byte leaves one frame of slack,
-writing only when the previous frame reported `tx_full` = 0.
+lands: if it reads 1, the write just sent was dropped, and if it reads 0 the
+write landed. **Both directions hold exactly**: the write is committed only
+when the `tx_full` the frame reports was 0, even if the machine popped a byte
+between the capture and the frame's last clock. So a host never loses or
+duplicates a byte by resending every write that reported `tx_full` = 1
+(`host/stt_host.py` `write_bytes`).
+
+*History.* The first implementation committed the write whenever the FIFO had
+room on the last clock. A pop in the 12 clocks between the capture and the
+commit then let a write land after the host had been told it was dropped, and
+the retry queued the byte a second time. `test_hostport.py` never saw it: its
+FIFO is not drained mid-frame. The WS2812 example (`examples/ws2812.py`) found
+it the first time a host retried against a machine draining its FIFO, as a
+colour byte latched five times. Fixed in `rtl2/stt_hostport.v`
+(`host_tx_we` gated on the captured status).
 
 **Reading an empty RX FIFO returns zero and does not pop.** The host
 distinguishes that from a genuine 0x00 byte by the `rx_ne` bit in `status`,

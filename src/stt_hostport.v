@@ -85,7 +85,12 @@ module stt_hostport #(
   // Frame bit n of a 16-bit MSB-first stream sits at shin[n] once the frame is
   // complete, so on the last clock data is shin[10:3] with `din` arriving.
   assign host_tx_data = shin[10:3];
-  assign host_tx_we   = last & wrr;
+  // Write only if the tx_full this frame REPORTS was 0. The status is captured
+  // at cnt 12 and the write lands at cnt 0; a machine that pops in between
+  // used to let the write land after the host had been told it was dropped,
+  // so a host that retried on tx_full = 1 (SPEC 11.2) queued the byte twice.
+  // Gating on statcap makes the report exact: tx_full = 1 <=> not written.
+  assign host_tx_we   = last & wrr & ~statcap[2];
 
   // Pop only what the host actually saw: statcap[3] is rx_ne as it was when
   // rxcap was captured. Using the live flag would pop a byte the host never
