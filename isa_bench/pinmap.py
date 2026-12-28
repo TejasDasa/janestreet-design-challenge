@@ -82,13 +82,24 @@ class PinPlan:
                 used.add("fifo")
         return used
 
-    def validate(self, programs):
-        """`programs[m]` is machine m's SttProgram, or None if unused."""
+    def validate(self, programs, link_in=None):
+        """`programs[m]` is machine m's SttProgram, or None if unused.
+
+        `link_in[m]` = 1 means machine m's TX FIFO is fed by machine m-1's
+        `push` (SPEC 9.1). Then m's `load` and `fifo` do not need the host, and
+        neither does m-1's `push`: its bytes go down the link, not to the host.
+        """
+        n = len(programs)
+        link_in = list(link_in or []) + [0] * n
         need = {}
         for m, prog in enumerate(programs):
             if prog is None:
                 continue
             u = self._host_users(prog)
+            if link_in[m]:
+                u -= {"load", "fifo"}
+            if link_in[(m + 1) % n]:
+                u -= {"push"}
             if u:
                 need[m] = sorted(u)
         if need and self.host is None:
@@ -104,11 +115,11 @@ class PinPlan:
         return self
 
     # ---- emission -------------------------------------------------------
-    def chain(self, programs=None):
+    def chain(self, programs=None, link_in=None):
         """(value, nbits) for the pin-assignment chain, run at bit 0 and sent
         first. Validates first when given the programs."""
         if programs is not None:
-            self.validate(programs)
+            self.validate(programs, link_in)
         obits = self.nout * self.oselw
         ibits = self.nsm * self.nin * self.iselw
         o_hen = 1 + obits + ibits

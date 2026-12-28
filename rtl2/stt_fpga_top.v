@@ -228,7 +228,21 @@ module stt_fpga_top #(
     // and the LED falls back to mirroring uo_out[0] as before.
     // The bit is chosen by the generator from the protocol's byte rate so the
     // blink lands near 1.5 Hz whether bytes arrive at 900 a second or 190,000.
-    assign led_status = (STT_ROM_IS_LOOPBACK != 0) ? hr_good[STT_ROM_LED_BIT]
+    //
+    // Under the bridge ROM nothing reads a FIFO -- the bytes go machine to
+    // machine over the SPEC 9.1 link -- so the LED shows TRAFFIC instead: it
+    // lights for 2^21 clocks (134 ms at 15.625 MHz) after any low level on the
+    // TX pin. Typing into a terminal flashes it once per key; dark with
+    // traffic going in means nothing is coming out.
+    reg [20:0] br_act = 21'd0;
+    always @(posedge clk_sys) begin
+        if (!rst_n || !ldr_done)               br_act <= 21'd0;
+        else if (!uo_out[STT_ROM_BRIDGE_TX])   br_act <= {21{1'b1}};
+        else if (br_act != 21'd0)              br_act <= br_act - 21'd1;
+    end
+
+    assign led_status = (STT_ROM_IS_BRIDGE != 0)   ? (br_act != 21'd0) :
+                        (STT_ROM_IS_LOOPBACK != 0) ? hr_good[STT_ROM_LED_BIT]
                                                    : uo_out[0];
 
 endmodule

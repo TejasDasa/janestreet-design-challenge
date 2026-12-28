@@ -113,6 +113,19 @@ def baud_period(f_sys_hz, baud):
     return p, got, (got - baud) / baud
 
 
+def baud_period_frac(f_sys_hz, baud):
+    """(P, F, achieved baud, error fraction) for SPEC 8.4.1's fractional
+    period: the mean bit is P + F/256 cycles, so the error is the rounding of
+    F to 1/256 of a cycle rather than of P to a whole one."""
+    x = f_sys_hz / baud
+    p = int(x)
+    f = round((x - p) * 256)
+    if f == 256:
+        p, f = p + 1, 0
+    got = f_sys_hz / (p + f / 256)
+    return p, f, got, (got - baud) / baud
+
+
 def toggle_divisor(f_sys_hz, seconds, period):
 
     """How many timer ticks make one toggle take `seconds`."""
@@ -149,6 +162,13 @@ SF_CS_PIN    = 2    # uo_out[2], JA3 -> flash /CS, idles HIGH
 SF_UART_PIN  = 3    # uo_out[3], JA4 -> USB-TTL RX, where the answer is printed
 SF_DOUT_PIN  = 4    # uo_out[4], JA5 -- host port data out
 SF_MISO_PIN  = 8    # uio[0],    JB1 <- flash DO, RELEASED by an open-drain slot
+
+# UART bridge (SPEC 9.1 link). RX arrives on a uio pin for the same reason as
+# every other input here. TX goes out on uo_out[1], NOT uo_out[0]: while the
+# loader runs, uo_out[0] carries imem_ld_busy (stt_chip.v), which a USB-serial
+# adapter would decode as garbage characters at every reset.
+BR_RX_PIN    = 8    # uio[0],    JB1 <- adapter TXD, released open drain
+BR_TX_PIN    = 1    # uo_out[1], JA2 -> adapter RXD
 #
 # UB_DEC_PIN needs no wire. A uio pin is bidirectional and its input path sees
 # what the chip drives, so a machine can read its own output back through the
@@ -167,7 +187,7 @@ def pad_rows(prog):
 
 def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
           usb_period=10, usb_token=(0x2D, 0x3A),
-          sck_div=64, jedec_mid=0x70):
+          sck_div=64, jedec_mid=0x70, baud_out=None, frac=True):
     """Returns everything the ROM and the report need.
 
     `cores` and `progs` are per machine, index 0 first. A machine with no
@@ -338,6 +358,66 @@ def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
                     plan.drive(0, 2, pin)
             return None
 
+    elif which == "uart_bridge":
+        # Machine 0 receives, machine 1 transmits, and NOTHING relays between
+        # them but the SPEC 9.1 link: link_in = 1 on machine 1 moves machine
+        # 0's `push` into machine 1's TX FIFO. Both programs are the reference
+        # ones, unmodified -- a program cannot tell it is linked. No host port
+        # is assigned, and none is needed: the only push goes down the link and
+        # the only load comes up it.
+        if nsm < 2:
+            raise SystemExit("uart_bridge needs --nsm 2: RX on machine 0, "
+                             "TX on machine 1")
+        baud_out = baud_out or baud
+        if frac:
+            p_in, f_in, got_in, err_in = baud_period_frac(f_sys_hz, baud)
+            p_out, f_out, got_out, err_out = baud_period_frac(f_sys_hz, baud_out)
+        else:
+            p_in, got_in, err_in = baud_period(f_sys_hz, baud)
+            p_out, got_out, err_out = baud_period(f_sys_hz, baud_out)
+            f_in = f_out = 0
+        rx_ref, rx_prog = P_REF.stt_uart_rx(p_in)
+        tx_ref, tx_prog = P_REF.stt_uart_tx(p_out)
+        # Slot 0 of the receiver is open drain holding 1, which releases the
+        # pin the adapter drives (see the loopback program for why a machine
+        # with no outputs still needs one).
+        rx_core = SttCore(
+            rx_prog, slots=[("release", "od")], ins=["rx", "unused"],
+            period=p_in, period_frac=f_in, shift=rx_ref.shift,
+            fill=rx_ref.fill, cload=rx_ref.cvals, sr_width=8, c2load=0,
+            loadk=0, init_pins=[1],
+        )
+        # Slot 1 of the transmitter is never written and holds 1: the parking
+        # driver for the uo_out pins this program does not use.
+        tx_core = SttCore(
+            tx_prog, slots=[("tx", "pp"), ("park", "pp")], ins=("in0", "in1"),
+            period=p_out, period_frac=f_out, shift=tx_ref.shift,
+            fill=tx_ref.fill, cload=tx_ref.cvals, sr_width=8, c2load=0,
+            loadk=0, init_pins=[1, 1],
+        )
+        cores, progs = [rx_core, tx_core], [rx_prog, tx_prog]
+        info.update(link_in=[0, 1], baud_want=baud, baud_out=baud_out,
+                    p_in=p_in, f_in=f_in, got_in=got_in, err_in=err_in,
+                    p_out=p_out, f_out=f_out, got_out=got_out,
+                    err_out=err_out, frac=frac,
+                    rx_pin=BR_RX_PIN, tx_pin=BR_TX_PIN)
+
+        def plan_of(plan):
+            plan.drive(1, 0, BR_TX_PIN)                    # m1 tx -> JA2
+            plan.drive(0, 0, BR_RX_PIN, od=True)           # release JB1
+            plan.read(0, 0, BR_RX_PIN)                     # m0 in0 <- JB1
+            plan.read(0, 1, BR_RX_PIN)
+            plan.read(1, 0, BR_RX_PIN)                     # unused by TX
+            plan.read(1, 1, BR_RX_PIN)
+            for pin in range(16):
+                if pin in (BR_TX_PIN, BR_RX_PIN):
+                    continue
+                if pin < 8:
+                    plan.drive(1, 1, pin)                  # uo_out: held high
+                else:
+                    plan.drive(0, 0, pin)                  # uio: released
+            return None
+
     else:                                 # loopback
 
         if nsm < 2:
@@ -389,7 +469,9 @@ def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
     period = cores[0].P
     plan = PinPlan(nsm=nsm)
     plan_of(plan)
-    sel, nsel = plan.chain(progs + [None] * (nsm - len(progs)))
+    link_in = list(info.get("link_in", [])) + [0] * nsm
+    sel, nsel = plan.chain(progs + [None] * (nsm - len(progs)),
+                           link_in[:nsm])
 
     imem_n, cfg_n = ROW_W * STT_ROWS, CFG_BITS
     imem_bits = cfg_bits = 0
@@ -403,7 +485,7 @@ def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
             for i, w in enumerate(padded):
                 one |= w << (ROW_W * i)
             imem_bits |= one << (m * imem_n)
-            cfg_bits |= config_word(cores[m]) << (m * cfg_n)
+            cfg_bits |= config_word(cores[m], link_in=link_in[m]) << (m * cfg_n)
         else:
             cfg_bits |= config_word(cores[0]) << (m * cfg_n)
 
@@ -435,12 +517,21 @@ def main():
     ap.add_argument("--nsm", type=int, default=1)
     ap.add_argument("--program",
                     choices=("blink", "uart_tx", "loopback", "usb_loopback",
-                             "spi_flash"),
+                             "spi_flash", "uart_bridge"),
                     default="blink",
                     help="blink is the known-good fallback: if it stops "
                          "working, something regressed rather than the new "
                          "program being wrong")
-    ap.add_argument("--baud", type=int, default=9600)
+    ap.add_argument("--baud", type=int, default=None,
+                    help="UART baud. Default 9600, or 115200 for uart_bridge, "
+                         "where it is the receive side")
+    ap.add_argument("--baud-out", type=int, default=None,
+                    help="uart_bridge transmit baud; default the same as "
+                         "--baud. Slower than --baud breaks the link's rate "
+                         "rule (SPEC 9.1) on bursts")
+    ap.add_argument("--no-frac", dest="frac", action="store_false",
+                    help="uart_bridge: integer periods only (period_frac = 0), "
+                         "to compare against SPEC 8.4.1")
     ap.add_argument("--sck-div", type=int, default=64,
                     help="clocks per SCK period for spi_flash. 64 at "
                          "15.625 MHz is 244 kHz -- slow on purpose, so an "
@@ -466,6 +557,8 @@ def main():
     a = ap.parse_args()
 
     f_sys = a.fclk / a.div
+    baud = a.baud if a.baud is not None else (
+        115200 if a.program == "uart_bridge" else 9600)
     # 0x55 is right for a TX-only test: it alternates, so baud error shows up
     # as visibly wrong characters. It is the WRONG choice once RX is in the
     # loop, because 0x55 bit-reversed is 0xAA, which is also ~0x55 -- so a
@@ -477,9 +570,9 @@ def main():
     # is still readable on a terminal.
     byte = a.byte if a.byte is not None else (0x47 if a.program == "loopback"
                                               else 0x55)
-    d = build(a.nsm, f_sys, a.program, a.seconds, a.period, a.baud, byte,
+    d = build(a.nsm, f_sys, a.program, a.seconds, a.period, baud, byte,
               usb_period=a.usb_period, sck_div=a.sck_div,
-              jedec_mid=a.jedec_mid)
+              jedec_mid=a.jedec_mid, baud_out=a.baud_out, frac=a.frac)
     i = d["info"]
 
     if a.program == "blink":
@@ -513,6 +606,18 @@ def main():
                 f"{[hex(x) for x in i['wseq']]} -> machine 0\n"
                 f"//   host expects       "
                 f"{[hex(x) for x in i['rseq']]} <- machine 1")
+    elif a.program == "uart_bridge":
+        what = (f"//   machine 0          uart_rx  <- pin {i['rx_pin']} (uio[0], "
+                f"JB1), released open-drain\n"
+                f"//     P {i['p_in']}, F {i['f_in']}  -> {i['got_in']:.2f} baud "
+                f"({i['err_in'] * 100:+.4f}% vs {i['baud_want']})\n"
+                f"//   machine 1          uart_tx  -> pin {i['tx_pin']} "
+                f"(uo_out[{i['tx_pin']}], JA{i['tx_pin'] + 1}), link_in = 1\n"
+                f"//     P {i['p_out']}, F {i['f_out']}  -> {i['got_out']:.2f} baud "
+                f"({i['err_out'] * 100:+.4f}% vs {i['baud_out']})\n"
+                f"//   relay              none: machine 0's push feeds machine "
+                f"1's TX FIFO (SPEC 9.1)\n"
+                f"//   host port          not assigned")
     elif a.program == "loopback":
         what = (f"//   bit period P       {d['period']} cycles = "
                 f"{d['period'] / f_sys * 1e6:.3f} us\n"
@@ -545,13 +650,16 @@ def main():
     # localparams the committed stt_rom.vh did not yet define.
     defaults = {act.dest: act.default for act in ap._actions}
     repro = ["python3", "scripts/gen_fpga_rom.py"]
-    for dest in ("program", "nsm", "div", "fclk", "baud", "byte", "sck_div",
-                 "jedec_mid", "usb_period", "period", "seconds"):
+    for dest in ("program", "nsm", "div", "fclk", "baud", "baud_out", "frac",
+                 "byte", "sck_div", "jedec_mid", "usb_period", "period",
+                 "seconds"):
         val = getattr(a, dest, None)
         if val is None or val == defaults.get(dest):
             continue
         flag = "--" + dest.replace("_", "-")
-        if dest in ("byte", "jedec_mid"):
+        if dest == "frac":
+            repro.append("--no-frac")
+        elif dest in ("byte", "jedec_mid"):
             repro += [flag, hex(val)]
         else:
             repro += [flag, f"{val:g}" if isinstance(val, float) else str(val)]
@@ -634,6 +742,13 @@ def main():
         f"localparam integer STT_ROM_IS_UART = {1 if a.program in ('uart_tx', 'loopback') else 0};",
         f"localparam integer STT_ROM_IS_LOOPBACK = {1 if a.program in ('loopback', 'usb_loopback') else 0};",
         f"localparam integer STT_ROM_IS_USB = {1 if a.program == 'usb_loopback' else 0};",
+        # The bridge: which pin carries TX (the LED shows traffic on it), and
+        # both line rates, so the testbench drives and checks the wire at the
+        # baud a PC would use rather than at a cycle count copied from here.
+        f"localparam integer STT_ROM_IS_BRIDGE = {1 if a.program == 'uart_bridge' else 0};",
+        f"localparam integer STT_ROM_BRIDGE_TX = {i.get('tx_pin', 1)};",
+        f"localparam integer STT_ROM_BAUD_IN  = {i.get('baud_want', 0) if a.program == 'uart_bridge' else 0};",
+        f"localparam integer STT_ROM_BAUD_OUT = {i.get('baud_out', 0) if a.program == 'uart_bridge' else 0};",
         # What the host-port driver should do. A program with no host port in
         # its pin plan simply reads rx_ne = 0 for ever, so these are harmless
         # when unused.
@@ -694,6 +809,12 @@ def main():
         print(f"  host expects   {[hex(x) for x in i['rseq']]} <- machine 1")
         print(f"  D+ pin {UB_DP_PIN} (JA1), D- pin {UB_DM_PIN} (JA2), "
               f"arrives pin {UB_ARRIVE} (JB1), decoded pin {UB_DEC_PIN} (JB2)")
+    elif a.program == "uart_bridge":
+        print(f"  machine 0      uart_rx <- pin {BR_RX_PIN} (JB1), P {i['p_in']} "
+              f"F {i['f_in']}: {i['got_in']:.2f} baud ({i['err_in'] * 100:+.4f}%)")
+        print(f"  machine 1      uart_tx -> pin {BR_TX_PIN} (JA2), P {i['p_out']} "
+              f"F {i['f_out']}: {i['got_out']:.2f} baud ({i['err_out'] * 100:+.4f}%)")
+        print(f"  link           machine 0 push -> machine 1 TX FIFO; no host port")
     elif a.program == "loopback":
         print(f"  P              {d['period']} cycles = "
               f"{d['period'] / f_sys * 1e6:.3f} us per bit")

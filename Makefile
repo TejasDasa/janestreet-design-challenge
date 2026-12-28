@@ -387,6 +387,13 @@ rtl2-chip:
 rtl2-link:
 	@cd rtl2 && $(COCOTB_PY) tb/run_link.py
 
+# FPGA bring-up, not the ASIC: the uart_bridge ROM on stt_fpga_top, driven at
+# real line rates (rtl2/tb/tb_fpga_bridge.v). Generates its own ROMs in a
+# scratch directory; the tracked stt_rom.vh is not touched.
+.PHONY: fpga-bridge-sim
+fpga-bridge-sim:
+	@bash rtl2/tb/run_fpga_bridge.sh
+
 # Formal properties of the decode and control logic, and the negative test for
 # each one. The negative tests are part of the gate: a break that PASSES means
 # the assertion cannot detect the bug it exists to detect, and this repo has
