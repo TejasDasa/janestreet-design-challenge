@@ -136,8 +136,10 @@ def simulate_model(design, cycles):
     machines = design["machines"]
     drive = design.get("drive", [])
     read = design.get("read", [])
-    pin_net = {}
-    nets = {}
+    # Pins 0-7 are two different physical pins: ui_in[p] (input only) and
+    # uo_out[p] (output only). Only uio, 8-15, is one pad that can be both,
+    # so only there does a machine's output reach an input (SPEC 11.1).
+    out_net, in_net, nets = {}, {}, {}
     for mk, m in enumerate(machines):
         core = m["core"]
         core.name = f"m{mk}"
@@ -145,23 +147,25 @@ def simulate_model(design, cycles):
         for s, (_, mode) in enumerate(core.slots):
             name = f"m{mk}.s{s}"
             new_slots.append((name, mode))
-            nets[name] = None
+            nets[name] = 1 if mode == "od" else None
             for dm, ds, pin in drive:
                 if (dm, ds) == (mk, s):
-                    pin_net[pin] = name
+                    out_net[pin] = name
         core.slots = new_slots
     stim_pins = set()
     for mk, i, pin in read:
-        if pin not in pin_net:
-            pin_net[pin] = f"pin{pin}"
-            nets[f"pin{pin}"] = 1
+        if pin >= 8 and pin in out_net:
+            in_net[pin] = out_net[pin]          # through the uio pad
+        else:
+            in_net[pin] = f"in{pin}"
+            nets[f"in{pin}"] = 1
             stim_pins.add(pin)
     for mk, m in enumerate(machines):
         ins = list(m["core"].ins) + [None] * 2
         for dm, i, pin in read:
             if dm == mk:
-                ins[i] = pin_net[pin]
-        m["core"].ins = [x if x is not None else "pin_unused" for x in ins[:2]]
+                ins[i] = in_net[pin]
+        m["core"].ins = [x if x in nets else "pin_unused" for x in ins[:2]]
     nets["pin_unused"] = 0
 
     shared = World(list(nets.items()))
@@ -184,7 +188,7 @@ def simulate_model(design, cycles):
         if stim:
             for pin, v in stim(t).items():
                 if pin in stim_pins:
-                    shared.nets[f"pin{pin}"].drive("stim", v)
+                    shared.nets[f"in{pin}"].drive("stim", v)
         shared.t = t
         shared.resolve()
         for w, m in zip(worlds, machines):
@@ -195,7 +199,7 @@ def simulate_model(design, cycles):
             shared.history[name].append(n.value)
         for l in links:
             l.end()
-    trace = {label: shared.history[pin_net[pin]] if pin in pin_net else []
+    trace = {label: shared.history[out_net[pin]] if pin in out_net else []
              for label, pin in design.get("watch", {}).items()}
     trace["host_rx"] = {mk: list(w.rx_fifo) for mk, w in enumerate(worlds)}
     errors = [e for w in [shared] + worlds for e in w.errors]

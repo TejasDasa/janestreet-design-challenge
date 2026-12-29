@@ -185,6 +185,7 @@ spec:
 
 check: spec-check
 	@$(MAKE) --no-print-directory check-src
+	@$(MAKE) --no-print-directory examples
 	@$(MAKE) --no-print-directory rtl2-isa-check
 	@$(MAKE) --no-print-directory rtl2-latch
 	@$(MAKE) --no-print-directory rtl2-latch-tt
@@ -222,6 +223,16 @@ check-config:
 # decodes the emitted stream and checks it against the widths the RTL computes
 # for its own shift registers. A stream N bits short scales the timer period
 # by 2^N, which is silent. FPGA bring-up only, but cheap and pure Python.
+.PHONY: examples examples-rtl
+# Every protocol in examples/, through scripts/stt_build.py: encoded, pin plan
+# checked, run in the model (examples) and also loaded into the RTL through
+# the pins by host/stt_host.py (examples-rtl, needs cocotb + iverilog).
+EXAMPLES := $(wildcard examples/*.py)
+examples:
+	@for e in $(EXAMPLES); do python3 scripts/stt_build.py $$e > .examples.log 2>&1 || { cat .examples.log; exit 1; }; echo "$$e: OK"; done
+examples-rtl:
+	@for e in $(EXAMPLES); do $(COCOTB_PY) scripts/stt_build.py $$e --rtl > .examples.log 2>&1 || { tail -30 .examples.log; exit 1; }; grep -E "^==|^  (model|RTL)" .examples.log; done
+
 .PHONY: src check-src
 # Tiny Tapeout reads src/ only. It is generated from rtl2/, never edited:
 # `make src` copies, `make check-src` fails if a copy or info.yaml drifts.

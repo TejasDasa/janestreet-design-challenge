@@ -25,6 +25,10 @@ worked on hardware.**
 - **[`docs/SPEC.md`](docs/SPEC.md)** — the normative specification. The single
   source of truth for the instruction set, the timing model and the chip
   boundary. If you read one thing, read this.
+- **[`docs/new-protocol.md`](docs/new-protocol.md)** — try a protocol the
+  chip was not designed for, without touching the RTL: edit a file in
+  `examples/`, then `python3 scripts/stt_build.py examples/ws2812.py --rtl`
+  runs it on the model and on the RTL, loaded through the pins.
 - **[`docs/writeup.md`](docs/writeup.md)** — the argument: what the
   architecture makes possible, why the shared units exist, and what the
   verification found.
