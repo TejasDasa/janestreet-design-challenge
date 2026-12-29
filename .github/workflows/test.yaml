@@ -31,6 +31,15 @@ jobs:
           # make will return success even if the tests fail, so check results.xml for failed tests
           python -m cocotb_tools.check_results results.xml
 
+      # Every protocol in examples/ (docs/new-protocol.md): encoded, pin plan
+      # checked, run in the Python model, then loaded into src/ through the
+      # pins and run there. One check() judges both.
+      - name: Protocol examples (model and RTL)
+        run: |
+          make check-src
+          make examples
+          COCOTB_PY=python make examples-rtl
+
       - name: Test Summary
         uses: test-summary/action@v2.6
         with:
