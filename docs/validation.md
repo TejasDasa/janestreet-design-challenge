@@ -54,6 +54,29 @@ counter read back over the host port — and commit it.
 
 ## signoff
 
+### 8x4, Tiny Tapeout's pin template, 40 MHz -- the current layout
+
+All from `floorplan/runs/full_8x4_5_tt40` (gitignored; reproduce with
+`cd floorplan && TILES=8x4 NSMS=5 TAG=_tt40 CLOCK_NS=25 bash full.sh`): five
+machines, ten CFGMEM macros, `FP_DEF_TEMPLATE` = Tiny Tapeout's
+`tt_block_8x4_pgvdd.def`, LibreLane 3.1.0.dev3, RTL at `1b9a926` (with the
+§11.2 host-port fix).
+
+| claim | evidence | date |
+|---|---|---|
+| Zero DRC (three checkers), zero LVS errors, zero antenna violations | `route__drc_errors` 0, `magic__drc_error__count` 0, `klayout__drc_error__count` 0, `design__lvs_error__count` 0, `antenna__violating__nets` 0 | 2026-12-28 |
+| Setup met at 40 MHz at the slow corner, +2.99 ns; hold met, +0.090 ns | `timing__setup__ws__corner:nom_slow_1p08V_125C` 2.9906, `timing__hold__ws` 0.0905; `CLOCK_PERIOD` 25 | 2026-12-28 |
+| 50 MHz is missed by 2.20 ns with the pin template | Same flow, `CLOCK_NS` 20: `runs/full_8x4_5_ttpins`, setup −2.2025. The earlier +2.41 ns at 50 MHz (`runs/full_8x4_5`) used LibreLane's own pin placement, which precheck would reject. | 2026-12-28 |
+| IR drop 0.02% | `Worstcase IR drop: 1.83e-04 V` / `1.80e-04 V` | 2026-12-28 |
+| **Passes Tiny Tapeout precheck** | `tt-support-tools` `precheck/precheck.py --tech ihp-sg13cmos5l` on `final/gds`, `final/lef`, `final/nl` of this run: every check passes (KLayout SG13CMOS5L DRC, pin label, zero area, top name, forbidden layers, prBoundary, pins, cell names, Verilog syntax). Run locally, not by the GitHub action. | 2026-12-28 |
+| The template test passes on this netlist | `python test/run_local.py --gl floorplan/runs/full_8x4_5_tt40/final/nl/tt_um_stt.nl.v`: two machines loaded through the pins, a link and a fractional period, 7/7 bytes. CFGMEM_IHP16 is its behavioural model (`rtl2/cfgmem_ihp16_model.v`). | 2026-12-28 |
+
+Not yet established: max-slew (82) and max-cap (17) violations are reported
+and not analysed; max-fanout 633, of which 320 are the macro's own (see 6x4
+below).
+
+### 6x4 (superseded die size)
+
 All from `floorplan/runs/RUN_2026-09-18_00-21-34`, five machines, format D,
 top `tt_um_stt`. **The run directory is gitignored** (`floorplan/runs/`), so
 the artifact is the flow, not a committed report: `floorplan/run.sh`, with
