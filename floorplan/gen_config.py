@@ -226,7 +226,9 @@ cfg = {
     "VERILOG_INCLUDE_DIRS": ["dir::../rtl2" if TREE == "D" else "dir::../rtl"],
     "VERILOG_DEFINES": (["IMEM_MACRO", f"STT_NSM={NSM}"] if TREE == "D" else []),
     "CLOCK_PORT": "clk",
-    "CLOCK_PERIOD": 20,                      # 50 MHz
+    # 20 ns = 50 MHz. With TT's pin template the 5-machine layout misses 50 MHz
+    # by 2.2 ns at the slow corner (runs/full_8x4_5_ttpins); CLOCK_NS=25 is 40 MHz.
+    "CLOCK_PERIOD": float(os.environ.get("CLOCK_NS", "20")),
     "FP_SIZING": "absolute",
     "DIE_AREA": f"0 0 {DIE_W} {DIE_H}",
     # match the hardened TT template; LibreLane's defaults (4/4/12/12) cost
