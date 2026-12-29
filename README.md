@@ -74,13 +74,22 @@ single self-looping row be a precise wait. A program is at most 32 rows.
  
 ## Building and testing
  
-```bash
-make check
-```
- 
-That runs everything: specification drift, latch checks, the frozen-format
-check, the per-machine flop-slope gate, the mutation floor, and every
-benchmark. It exits non-zero on any failure.
+**Prerequisites:** Python 3.11+, Yosys, Icarus Verilog and SymbiYosys (the
+[OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) has all
+three), and cocotb for the RTL suites: `pip install -r test/requirements.txt`.
+If cocotb lives in a different Python, point `COCOTB_PY` at it.
+
+| command | what it runs | time* |
+|---|---|---|
+| `make check` | spec drift, `src/` = `rtl2/`, every protocol example on the model, latch and slope gates, the area gates (it synthesizes first if `build/` is empty), every model benchmark, all formal proofs, the mutation floor | 3.5 min |
+| `make rtl2-full` | the RTL against the Python model, cycle by cycle: reference programs, mutants, random programs, five machines at once, FIFOs, host port, chip boundary, links | 2 min |
+| `make formal` | every SymbiYosys property, and the deliberate break for each that must fail | 1.5 min |
+| `make examples-rtl` | every protocol in `examples/`, loaded into the RTL through the pins ([docs/new-protocol.md](docs/new-protocol.md)) | 10 s |
+| `cd test && make` | the Tiny Tapeout template test (`test/test.py`), which CI also runs on the gate-level netlist | 5 s |
+
+\* Measured from a fresh clone on a 16-thread laptop. Every target exits
+non-zero on any failure; CI runs the template test and the examples on every
+push.
  
 The encoding is generated, not transcribed. `spec/gen_spec.py` emits the
 tables in `docs/SPEC.md` from `spec/isa.json`, and `spec/conformance.py`
