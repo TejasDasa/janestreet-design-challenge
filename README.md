@@ -87,7 +87,7 @@ If cocotb lives in a different Python, point `COCOTB_PY` at it.
 | `make examples-rtl` | every protocol in `examples/`, loaded into the RTL through the pins ([docs/new-protocol.md](docs/new-protocol.md)) | 10 s |
 | `cd test && make` | the Tiny Tapeout template test (`test/test.py`), which CI also runs on the gate-level netlist | 5 s |
 
-\* Measured from a fresh clone on a 16-thread laptop. Every target exits
+\* Measured from a fresh clone on a 16-thread machine under WSL. Every target exits
 non-zero on any failure; CI runs the template test and the examples on every
 push.
  
