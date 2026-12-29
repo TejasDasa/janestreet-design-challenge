@@ -164,6 +164,16 @@ area: area-core area-imem area-extras area-timer area-fifo area-roww area-chip a
 	@python3 scripts/check_slope.py $(BUILD)
 	@python3 scripts/summarize_area.py $(BUILD)
 
+# The area gates over build/*.log (make area). A separate target so that, when
+# `check` has just run `area`, this make re-reads build/ and sees the new logs.
+.PHONY: check-area
+check-area:
+	@python3 scripts/check_area.py $(filter-out $(addprefix $(BUILD)/,$(addsuffix .log,$(COMB_RUNS))),$(wildcard $(BUILD)/*.log))
+	@for r in $(COMB_RUNS); do \
+	   test -f $(BUILD)/$$r.log && python3 scripts/check_area.py $(BUILD)/$$r.log --comb-ok || true; \
+	 done
+	@python3 scripts/check_slope.py $(BUILD)
+
 # COMB_RUNS are legitimately combinational: the "no flops" check must not fire.
 # Listed explicitly rather than pattern-matched, so adding one is a deliberate act.
 COMB_RUNS := pal_inline
@@ -200,11 +210,10 @@ check: spec-check
 	@$(MAKE) --no-print-directory check-latency
 	@$(MAKE) --no-print-directory check-i2c-target
 	@$(MAKE) --no-print-directory check-links
-	@python3 scripts/check_area.py $(filter-out $(addprefix $(BUILD)/,$(addsuffix .log,$(COMB_RUNS))),$(wildcard $(BUILD)/*.log))
-	@for r in $(COMB_RUNS); do \
-	   test -f $(BUILD)/$$r.log && python3 scripts/check_area.py $(BUILD)/$$r.log --comb-ok || true; \
-	 done
-	@python3 scripts/check_slope.py $(BUILD)
+	@# build/ is gitignored, so a fresh clone has no synthesis logs: make them
+	@# rather than fail on an empty list or skip the area gates silently.
+	@test -n "$$(ls $(BUILD)/*.log 2>/dev/null)" || $(MAKE) --no-print-directory area
+	@$(MAKE) --no-print-directory check-area
 	@$(MAKE) --no-print-directory formal
 	@$(MAKE) --no-print-directory check-mutation
 
