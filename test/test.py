@@ -40,7 +40,7 @@ from lockstep import CFG_BITS, config_word, encode_rows  # noqa: E402
 from pinmap import PinPlan                               # noqa: E402
 import programs as P                                     # noqa: E402
 
-PERIOD_NS = 20            # 50 MHz, info.yaml clock_hz
+PERIOD_NS = 20            # the test is cycle-based; the chip is specified at 45 MHz (info.yaml)
 NSM = 5
 STT_ROWS = 32
 RX_PIN = 0                # ui_in[0], machine 0 in0

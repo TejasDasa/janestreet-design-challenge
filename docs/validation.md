@@ -54,7 +54,26 @@ counter read back over the host port — and commit it.
 
 ## signoff
 
-### 8x4, Tiny Tapeout's pin template, 40 MHz -- the current layout
+### 8x4 through the stock Tiny Tapeout flow -- the submission route
+
+`src/` (flip-flop instruction memory, no macros, no custom PDN) hardened by
+the template's own GitHub Actions (`tt-gds-action@ttihp27a`), 8x4 tiles.
+
+| claim | evidence | date |
+|---|---|---|
+| GDS builds, **Tiny Tapeout precheck passes**, and the template test passes on the gate-level netlist, all in the official CI | GitHub Actions run 52409213739 at `5d182c3` (50 MHz config): jobs `gds`, `precheck`, `gl_test` success. (`viewer` fails: GitHub Pages is not enabled on the repo.) | 2026-12-29 |
+| At 50 MHz the slow corner misses setup by 0.665 ns (6 paths); typical +6.92 ns; hold met everywhere; 64% utilization | The same config hardened locally with the same merged settings (`src/runs/flop50`, `55-openroad-stapostpnr/summary.rpt`). LibreLane fails a run only on typical-corner setup by default, which is why CI passed. `clock_hz` is therefore 45 MHz (`CLOCK_PERIOD` 22.222). | 2026-12-29 |
+
+The 45 MHz build is the one to cite once its CI run completes; the rows above
+are for the 50 MHz configuration.
+
+### 8x4, CFGMEM macros, Tiny Tapeout's pin template, 40 MHz -- the alternative
+
+This is not what the CI builds: it needs the CFGMEM macro views and the
+`Project.ExtendPowerStripes` PDN step (floorplan/README.md), and would be
+submitted through `tt-gds-action/custom_gds`. It is kept because it is
+measured and because it uses 46% of the die where the flip-flop memory uses
+64%.
 
 All from `floorplan/runs/full_8x4_5_tt40` (gitignored; reproduce with
 `cd floorplan && TILES=8x4 NSMS=5 TAG=_tt40 CLOCK_NS=25 bash full.sh`): five
