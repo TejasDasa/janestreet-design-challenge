@@ -147,7 +147,10 @@ async def chip_lockstep(dut):
     # programs run under is one isa_bench/pinmap.py would accept -- and every
     # one of them uses `fifo`, `load` or `push`, so it would be REJECTED
     # without the host port below.
-    plan = PinPlan()
+    # sim_only: this plan reads the host strobe and data on uio pins no slot
+    # claims. On silicon the chip would drive them (SPEC 11.1); in this
+    # testbench every input is its own net, so the logic test is unaffected.
+    plan = PinPlan(sim_only=True)
     for pin, drv in out_map.items():
         plan.drive(drv // NSLOT, drv % NSLOT, pin, od=drv_od[drv])
     for (k, i), pin in in_pin.items():

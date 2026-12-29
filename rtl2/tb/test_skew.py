@@ -112,7 +112,10 @@ async def skew(dut):
     nslots = len(core.slots)
     od = [i for i, (_n, m) in enumerate(core.slots) if m == "od"]
 
-    plan = PinPlan()
+    # sim_only: this plan reads the host strobe and data on uio pins no slot
+    # claims. On silicon the chip would drive them (SPEC 11.1); in this
+    # testbench every input is its own net, so the logic test is unaffected.
+    plan = PinPlan(sim_only=True)
     pin_of = {}
     npp = nod = 0
     for s in range(nslots):

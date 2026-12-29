@@ -63,7 +63,10 @@ async def imem_load(dut):
     words, decoded = encode_rows(core.p)
     core.p, core.row = decoded, 0
 
-    plan = PinPlan()
+    # sim_only: this plan reads the host strobe and data on uio pins no slot
+    # claims. On silicon the chip would drive them (SPEC 11.1); in this
+    # testbench every input is its own net, so the logic test is unaffected.
+    plan = PinPlan(sim_only=True)
     for s in range(len(core.slots)):
         plan.drive(0, s, s)
     for m in range(NSM):

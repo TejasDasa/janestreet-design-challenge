@@ -1258,6 +1258,23 @@ The following all follow from the same shape and are **SPECIFIED**:
   selected driver's slot has its output enable asserted, and is high-impedance
   otherwise. `uo_out` pins ignore the output enable and are always driven (§11),
   so an open-drain slot (§7) mapped to a `uo_out` pin cannot release the net.
+- **A pin with no driver: only the free code leaves it undriven.** Every
+  driver code enables its pin at some point. A push-pull slot always drives.
+  An open-drain slot drives whenever it pulls low. A machine that was never
+  loaded has its slots in the reset configuration, which is push-pull. So a
+  `uio` pin is high-impedance for certain only when it selects the free top
+  code (§11.2) **and the host port is off**, because then that code selects
+  nothing. `isa_bench/pinmap.py` gives every unclaimed pin that code when
+  the host port is off. When the host port is on, the free code is
+  `host_dout` and **no code leaves a pin undriven**. The chip then drives
+  every unclaimed `uio` pin, so `pinmap.py` refuses any input (machine input,
+  host strobe, host data) on a `uio` pin that no slot claims; that input
+  would fight whatever drives it from outside. Inputs belong on `ui_in` then,
+  or on a `uio` pin owned by an open-drain slot. *History:* until 2026-12-29
+  the builder left unclaimed pins at code 0, so they copied machine 0 slot 0,
+  output enable included. Simulation could not show this, because the
+  testbenches give each input its own net. It was found when
+  `test/test_board.py` began modelling the shared `uio` pins.
 - **Reset value.** All select fields reset to zero, so before the chain is
   loaded every pin selects driver 0, which is machine 0 slot 0. An
   implementation must load the pin-assignment chain before enabling the

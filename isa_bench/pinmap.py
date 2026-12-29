@@ -25,7 +25,13 @@ def _bits_for(n):
 class PinPlan:
     """A pin assignment for NSM machines, checked against their programs."""
 
-    def __init__(self, nsm=5, nslot=3, nin=2, nout=16, npin=16, n_uo=8):
+    def __init__(self, nsm=5, nslot=3, nin=2, nout=16, npin=16, n_uo=8,
+                 sim_only=False):
+        # sim_only: a logic testbench that gives every input its own net, so
+        # an input on a uio pin the chip also drives is harmless THERE. It
+        # skips only that one electrical check; never use it for an image
+        # meant for silicon.
+        self.sim_only = sim_only
         self.nsm, self.nslot, self.nin = nsm, nslot, nin
         self.nout, self.npin, self.n_uo = nout, npin, n_uo
         self.oselw = _bits_for(nsm * nslot)
@@ -102,6 +108,27 @@ class PinPlan:
                 u -= {"push"}
             if u:
                 need[m] = sorted(u)
+        if self.host is not None and not self.sim_only:
+            # With the host port on, every output select code enables its
+            # pin: drivers 0..14 are slots (push-pull always drives; open
+            # drain drives whenever it pulls low; an unloaded machine's slots
+            # reset to push-pull) and code 15 is host_dout. So an unassigned
+            # uio pin is always driven, and an input on one would fight
+            # whatever drives it from outside. Simulation cannot see that:
+            # it gives every input its own net.
+            _, stb, din = self.host
+            reads = [(f"machine {m} input {i}", p) for (m, i), p in self.inp.items()]
+            reads += [("host strobe", stb), ("host data in", din)]
+            bad = [(w, p) for w, p in reads if p >= self.n_uo and p not in self.out]
+            if bad:
+                who = "; ".join(f"{w} reads pin {p}" for w, p in bad)
+                raise ValueError(
+                    f"{who}, a uio pin that no slot drives. With the host port "
+                    f"on, the chip drives every uio pin that no slot claims "
+                    f"(no output select code leaves a pin undriven then), so "
+                    f"the chip would fight whatever drives that input. Read it "
+                    f"on a ui_in pin (0..{self.n_uo - 1}), or on a uio pin an "
+                    f"open-drain slot owns (SPEC §11.1).")
         if need and self.host is None:
             who = "; ".join(
                 f"machine {m} uses {', '.join(v)}" for m, v in sorted(need.items()))
@@ -124,8 +151,16 @@ class PinPlan:
         ibits = self.nsm * self.nin * self.iselw
         o_hen = 1 + obits + ibits
         v = 1                                     # bit 0 = run
-        for pin, drv in self.out.items():
-            v |= drv << (1 + pin * self.oselw)
+        # A pin nobody drives. With the host port off, the free top code
+        # selects nothing and its output enable is 0, so an unused uio pin is
+        # left undriven (an input from outside is safe) and an unused uo_out
+        # pin is 0. The default code 0 would copy machine 0 slot 0, output
+        # enable included. With the host port on, code 15 is host_dout and no
+        # code is undriven, so unused pins stay at 0; validate() refuses
+        # inputs on them.
+        idle = self.host_code if self.host is None else 0
+        for pin in range(self.nout):
+            v |= self.out.get(pin, idle) << (1 + pin * self.oselw)
         for (m, i), pin in self.inp.items():
             v |= pin << (1 + obits + (m * self.nin + i) * self.iselw)
         if self.host is not None:

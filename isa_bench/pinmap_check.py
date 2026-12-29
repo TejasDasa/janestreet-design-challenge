@@ -61,7 +61,9 @@ def main():
         for i in range(2):
             good.read(m, i, m)
     hp = [p for p in free_pp if p >= 8]
-    good.host_port(dout_pin=hp[-1], stb_pin=15, din_pin=14)
+    # Strobe and data in on ui_in: input-only pins, which nothing on the chip
+    # drives. (On an unclaimed uio pin they would fight the chip; see below.)
+    good.host_port(dout_pin=hp[-1], stb_pin=7, din_pin=6)
     v, n = good.chain(progs)
     print(f"  ok   valid plan builds: {n}-bit chain, value 0x{v:x}")
 
@@ -101,6 +103,39 @@ def main():
                         Row("B", "tmr", "A", pins={0: "lo"})])
     PinPlan().drive(0, 0, 0).chain([quiet] + [None] * 4)
     print("  ok   a program that moves no bytes needs no host port")
+
+    # --- unused pins: undriven with the host port off --------------------
+    p = PinPlan().drive(0, 0, 0)
+    p.read(0, 0, 9)                         # an input from outside on uio[1]
+    v, n = p.chain([quiet] + [None] * 4)
+    codes = [(v >> (1 + pin * p.oselw)) & ((1 << p.oselw) - 1) for pin in range(16)]
+    if codes[0] == 0 and all(c == p.host_code for c in codes[1:]):
+        print("  ok   host port off: every unused pin selects the free code (undriven)")
+    else:
+        print(f"  FAIL host port off: unused pins select {codes}, not the free code")
+        ok = False
+
+    # --- an input on an unclaimed uio pin with the host port on -----------
+    def uio_input_host_on():
+        q = PinPlan().drive(0, 0, 0)
+        q.read(0, 0, 9)
+        q.host_port(dout_pin=1, stb_pin=7, din_pin=6)
+        q.chain([quiet] + [None] * 4)
+    ok &= expect_raise("an input on an unclaimed uio pin with the host port on",
+                       uio_input_host_on)
+
+    def strobe_on_uio():
+        q = PinPlan().drive(0, 0, 0)
+        q.host_port(dout_pin=1, stb_pin=15, din_pin=6)
+        q.chain([quiet] + [None] * 4)
+    ok &= expect_raise("the host strobe on an unclaimed uio pin", strobe_on_uio)
+
+    # ... but a uio pin an open-drain slot owns is a legal input (I2C SDA)
+    q = PinPlan().drive(0, 0, 8, od=True)
+    q.read(0, 0, 8)
+    q.host_port(dout_pin=1, stb_pin=7, din_pin=6)
+    q.chain([quiet] + [None] * 4)
+    print("  ok   host port on: reading the uio pin an open-drain slot owns is accepted")
 
     print()
     if ok:

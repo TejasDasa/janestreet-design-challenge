@@ -90,7 +90,10 @@ async def chip_link(dut):
         core.p, core.row = decoded, 0
         words.append(wd)
 
-    plan = PinPlan()
+    # sim_only: this plan reads the host strobe and data on uio pins no slot
+    # claims. On silicon the chip would drive them (SPEC 11.1); in this
+    # testbench every input is its own net, so the logic test is unaffected.
+    plan = PinPlan(sim_only=True)
     plan.read(0, 0, RX_PIN)
     plan.drive(1, 0, TX_PIN)
     plan.host_port(HOST_DOUT_PIN, HOST_STB_PIN, HOST_DIN_PIN)
