@@ -96,9 +96,53 @@ the LED does and checks each against the datasheet window.
 
 `host/stt_host.py` is the host code a board would run: plain generators with
 no imports, so the same file works under MicroPython. One `yield` is one
-clock; the adapter applies the pins, clocks once, and sends back `uo_out`. It
-has not yet been run on the Tiny Tapeout demo board; the RTL simulation is
-its only test so far.
+clock: the board applies the pins, clocks once, and sends back `uo_out`.
+
+## Running it on the demo board
+
+The chip cannot load itself. It has no USB and no flash, and its program
+lives in flip-flops that are cleared at power-off. Something has to shift the
+image in through the pins after every power-up. On the Tiny Tapeout demo
+board, that is the board's RP2040/RP2350, running Tiny Tapeout's MicroPython
+firmware. `host/tt_board.py` is the layer between `stt_host.py` and that
+firmware.
+
+```
+python3 scripts/stt_build.py examples/ws2812.py --clock-hz 45e6 --emit out/
+mpremote cp out/image.json out/stt_host.py out/tt_board.py :
+```
+
+then at the board's REPL:
+
+```python
+import tt_board
+b = tt_board.Board()          # selects tt_um_stt; the RP drives ui_in and the clock
+b.load_file("image.json")     # reset, load every machine, set run (~1,300 clocks per machine)
+b.write_bytes()               # optional: the image's host bytes, hand-clocked
+b.run()                       # PWM clock at the image's clock_hz: real protocol timing
+```
+
+There is also `b.step_run(n, stimulus, watch)`. It clocks n times by hand,
+plays the host and records the pins you watch. Timing in clocks is exact. In
+wall time it is much slower: each hand clock is several MicroPython calls
+(estimated at tens of microseconds, not measured). Use it to debug on silicon.
+
+**What this has and has not been tested against.** `stt_build.py --board`
+runs `tt_board.py`, unmodified, against the chip RTL through
+`test/test_board.py`. There, a stand-in for the firmware's `tt` object turns
+each `clock_project_once()` into one real clock. It also models the shared
+`uio` pins and fails on any clock where the RP and the chip both drive one.
+Both examples pass that way (`make examples-rtl`). The stand-in is written from
+the firmware's source; real MicroPython and a real board have not run it,
+because no chip exists yet.
+
+**The limit.** The host byte port moves one bit per chip clock, so host bytes
+can only be exchanged while the RP clocks by hand. A program that consumes
+host bytes, such as `ws2812.py`, therefore emits them at hand-clock speed.
+Full-speed streaming needs a PIO program on the RP2040 that generates the
+clock and the strobe together, and that is not written. Programs whose data
+comes from pins rather than from the host, such as `uart_bridge.py`, run at
+full speed under `run()`.
 
 ## The examples
 

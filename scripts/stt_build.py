@@ -206,15 +206,17 @@ def simulate_model(design, cycles):
     return trace, errors
 
 
-def run_rtl(example, image_path, cycles, clock_hz):
+def run_rtl(example, image_path, cycles, clock_hz, module="test_load"):
     """Load the image into the RTL through the pins (host/stt_host.py) and
-    record the watched pins. Runs test/test_load.py under cocotb + Icarus."""
-    out = image_path + ".rtl_trace.json"
+    record the watched pins. Runs test/test_load.py under cocotb + Icarus;
+    module="test_board" drives the RTL through the demo-board adapter
+    (host/tt_board.py) instead."""
+    out = image_path + "." + module + "_trace.json"
     env = dict(os.environ, STT_EXAMPLE=os.path.abspath(example),
                STT_IMAGE=os.path.abspath(image_path),
                STT_CYCLES=str(cycles), STT_TRACE=out, STT_CLOCK_HZ=str(clock_hz))
     r = subprocess.run([sys.executable, os.path.join(ROOT, "test", "run_local.py"),
-                        "--module", "test_load"], env=env, cwd=ROOT)
+                        "--module", module], env=env, cwd=ROOT)
     if r.returncode or not os.path.exists(out):
         raise SystemExit("RTL run failed; see the cocotb log above")
     trace = json.load(open(out))
@@ -228,6 +230,8 @@ def main():
     ap.add_argument("--clock-hz", type=float, default=None)
     ap.add_argument("--cycles", type=int, default=None)
     ap.add_argument("--rtl", action="store_true", help="also run it on the RTL")
+    ap.add_argument("--board", action="store_true",
+                    help="also run it on the RTL through the demo-board adapter (host/tt_board.py)")
     ap.add_argument("--emit", metavar="DIR", help="write image.json and the host loader")
     a = ap.parse_args()
 
@@ -264,12 +268,19 @@ def main():
         import shutil
         shutil.copyfile(os.path.join(ROOT, "host", "stt_host.py"),
                         os.path.join(out_dir, "stt_host.py"))
-        print(f"  emitted {image_path} and stt_host.py")
+        shutil.copyfile(os.path.join(ROOT, "host", "tt_board.py"),
+                        os.path.join(out_dir, "tt_board.py"))
+        print(f"  emitted {image_path}, stt_host.py and tt_board.py")
 
     if a.rtl:
         trace = run_rtl(a.example, image_path, cycles, clock_hz)
         ok, msg = mod.check(trace, clock_hz)
         print(f"  RTL   ({cycles} cycles after load): {'PASS' if ok else 'FAIL'}  {msg}")
+        ok_all &= ok
+    if a.board:
+        trace = run_rtl(a.example, image_path, cycles, clock_hz, module="test_board")
+        ok, msg = mod.check(trace, clock_hz)
+        print(f"  board adapter on RTL ({cycles} hand clocks): {'PASS' if ok else 'FAIL'}  {msg}")
         ok_all &= ok
     print("OK" if ok_all else "FAIL")
     return 0 if ok_all else 1

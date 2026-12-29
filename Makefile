@@ -235,12 +235,13 @@ check-config:
 .PHONY: examples examples-rtl
 # Every protocol in examples/, through scripts/stt_build.py: encoded, pin plan
 # checked, run in the model (examples) and also loaded into the RTL through
-# the pins by host/stt_host.py (examples-rtl, needs cocotb + iverilog).
+# the pins by host/stt_host.py, directly and through the demo-board adapter
+# host/tt_board.py (examples-rtl, needs cocotb + iverilog).
 EXAMPLES := $(wildcard examples/*.py)
 examples:
 	@for e in $(EXAMPLES); do python3 scripts/stt_build.py $$e > .examples.log 2>&1 || { cat .examples.log; exit 1; }; echo "$$e: OK"; done
 examples-rtl:
-	@for e in $(EXAMPLES); do $(COCOTB_PY) scripts/stt_build.py $$e --rtl > .examples.log 2>&1 || { tail -30 .examples.log; exit 1; }; grep -E "^==|^  (model|RTL)" .examples.log; done
+	@for e in $(EXAMPLES); do $(COCOTB_PY) scripts/stt_build.py $$e --rtl --board > .examples.log 2>&1 || { tail -30 .examples.log; exit 1; }; grep -E "^==|^  (model|RTL|board)" .examples.log; done
 
 .PHONY: src check-src
 # Tiny Tapeout reads src/ only. It is generated from rtl2/, never edited:
