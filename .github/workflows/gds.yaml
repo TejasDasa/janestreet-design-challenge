@@ -4,6 +4,12 @@ on:
   push:
   workflow_dispatch:
 
+# A hardening run takes about an hour. Without this, every push starts one and
+# they all run to completion; only the newest commit's result matters.
+concurrency:
+  group: gds-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   gds:
     runs-on: ubuntu-26.04
