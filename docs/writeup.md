@@ -4,9 +4,9 @@ Draft. This is the case for the design, not a tour of it. `docs/SPEC.md` is the
 specification, `docs/area-study.md` the measurements, `docs/row-format-decision.md`
 the format decision, `docs/validation.md` the evidence.
 
-**Die size.** Every physical result below was measured on a **6×4** die. The
-competition has since moved to **8×4**, and nothing has been hardened at 8×4
-yet; see §6.
+**Die size.** The submission is **8×4**, hardened by Tiny Tapeout's stock
+flow (§5). Results marked 6×4 are from the earlier die size and are kept
+where they are still the only measurement.
 
 ---
 
@@ -382,57 +382,65 @@ structure in §4.1-4.2 is aimed at exactly that failure:
 
 ## 5. Physical result
 
-Five machines and ten CFGMEM macros on the 6×4 die, format D:
+**The submission: five machines on the 8×4 die at 45 MHz, through Tiny
+Tapeout's stock flow.** The instruction memory is flip-flops, so nothing about
+the build is custom: the repository's own GitHub Actions harden `src/`, run
+Tiny Tapeout's precheck, and run the template test on the gate-level netlist.
 
 | | |
 |---|---|
-| Magic DRC / KLayout DRC | **0 / 0** |
-| LVS errors | **0**, every sub-count zero |
-| Router DRC / antenna | 0 / 0 |
-| IR drop, worst case | **0.02%** (1.92e-04 V) |
-| Setup, slow corner | **−2.200 ns** → ~45 MHz |
-| Hold, all corners | met, +0.108 ns worst |
-| Instance utilization | 59.3% |
+| Setup, every corner | met: **+1.63 ns** slow (1.08 V, 125 °C), +9.15 typical, +12.09 fast |
+| Hold | met, +0.108 ns worst |
+| Router DRC / Magic DRC / LVS / antenna | 0 / 0 / 0 / 0 (KLayout DRC runs in precheck) |
+| Instance utilization | 64.2% (90,249 instances) |
 
-**The load-bearing physical constraint is grid alignment,** and it is the
-hardest thing in the project to have found. A macro's *power pin columns* — not
-its origin — must land on pdngen's stripe grid. Off by 2.88 µm, the stripes
-drawn over them coincide with nothing, get no rail vias, and the entire power
-network is sourceless: IR-drop analysis cannot run and LVS fails. On grid,
-every signoff check reports zero. The constant that caused it was carried over
-from a floorplan with a different core origin; it is now derived from the
-stripe grid and the macro LEF, with an assertion that fails naming the offending
-pin column.
+**The stock flow's green tick is not a timing result.** At 50 MHz the CI
+passed -- GDS, precheck, gate-level test -- while the slow corner missed setup
+by 0.665 ns on six paths: LibreLane gates a run on the typical corner only.
+The number came from rerunning the same merged configuration locally and
+reading every corner. Hence 45 MHz, where every corner closes with margin. At
+6.525 cycles per bit, 45 MHz is about 6.9 Mbps for SPI, well inside anything
+in the conformance set.
 
-**~45 MHz is the floor, not a missing optimisation.** Post-GRT design repair was
-the obvious lever and made it worse: −2.200 → −2.798 ns, slew 48 → 97, fanout
-unchanged. At 6.525 cycles per bit, 45 MHz is about 6.9 Mbps for SPI, well
-inside anything in the conformance set.
+**The alternative: CFGMEM macros, measured to signoff.** The instruction
+memory can instead live in ten `CFGMEM_IHP16` latch macros, two per machine.
+With Tiny Tapeout's 8×4 pin template that layout is signoff-clean at 40 MHz
+(+2.99 ns slow corner, 0.02% IR drop) in 46% of the die instead of 64%, and
+passes Tiny Tapeout's precheck run locally. It is not the submission because
+it needs a custom power-grid step and committed macro views, where the stock
+flow needs neither. The pin template cost it 4.6 ns: with LibreLane's own pin
+placement the same layout made 50 MHz with 2.41 ns to spare, but precheck
+rejects free pin placement.
 
-**Six machines does not fit at 6×4**, measured rather than projected: global
-routing finishes with 2,846 GCells of overflow. At 8×4 this has not been run.
+**The load-bearing physical constraint of that layout is grid alignment,**
+and it is the hardest thing in the project to have found. A macro's *power pin
+columns* -- not its origin -- must land on pdngen's stripe grid. Off by
+2.88 µm, the stripes drawn over them coincide with nothing, get no rail vias,
+and the entire power network is sourceless: IR-drop analysis cannot run and
+LVS fails. On grid, every signoff check reports zero. The constant that caused
+it was carried over from a floorplan with a different core origin; it is now
+derived from the stripe grid and the macro LEF, with an assertion that fails
+naming the offending pin column.
+
+On the earlier 6×4 die, six machines did not fit: global routing finished
+with 2,846 GCells of overflow. More than five was not attempted at 8×4; the
+area went to links and the fractional timer instead (§4.4).
 
 ## 6. What is not established
 
-- **Fmax is a violation, not a target.** −2.200 ns at the slow corner means the
-  50 MHz template clock is missed, and closing it would need work not yet
-  attempted at the synthesis level.
-- **622 max-fanout violations**, of which **320 are the vendored macro's own
-  internal structure** — 32 per instance, confirmed in a separate two-macro
-  design. The remaining 302 are ours, 162 of them one load over the limit.
-  Two levers were tried and neither works: post-GRT design repair made
-  timing worse and left the count at 624, and a tighter synthesis fanout
-  constraint never reaches yosys — it writes an SDC the router and STA read,
-  and produced a byte-identical netlist. With zero router DRC and clean LVS,
-  302 nets between 9 and 17 loads is a note rather than a defect.
-- **Everything physical is at 6×4, and the die is now 8×4.** The competition
-  moved the die size after this work was done. Five machines, six failing
-  global routing, −2.200 ns and the macro grid origin are all 6×4 measurements.
-  8×4 is not in the stock cmos5l tile table and needs a custom support-tools
-  branch; its die is roughly 1724 × 711 µm by analogy with 6×4, which is
-  inference rather than measurement (`docs/area-study.md` §1.1). The 6×4
-  ceiling was routing rather than area, so the extra 34% of die does not by
-  itself say how many more machines, or how much wider a unit, would fit.
+- **The submitted build's slow-corner slew.** It reports 20 max-slew
+  violations at the slow corner, not analysed. Timing closes at every corner
+  regardless.
+- **Inter-pin skew on the submitted build.** The 0.707 ns worst case
+  (`docs/skew-report.md`) was measured on the 6×4 macro netlist, not on the
+  8×4 flip-flop build.
+- **Fanout, in the macro layout:** 622 max-fanout violations at 6×4, of which
+  **320 are the vendored macro's own internal structure** -- 32 per instance,
+  confirmed in a separate two-macro design. Of the remaining 302, two levers
+  were tried and neither works: post-GRT design repair made timing worse, and
+  a tighter synthesis fanout constraint never reaches yosys and produced a
+  byte-identical netlist. With zero router DRC and clean LVS, 302 nets between
+  9 and 17 loads is a note rather than a defect.
 - **SPI has not worked on hardware.** The FPGA path for reading a W25Q128JV's
   JEDEC ID passes in simulation against a flash model written here
   (`rtl2/tb/tb_fpga_spi.v`), and a bench attempt against the real part has not

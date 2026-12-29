@@ -4,9 +4,8 @@
  
 An open-source protocol emulator for the [Jane Street ASIC design
 competition](https://blog.janestreet.com/protocol-emulator-asic-competition/),
-targeting IHP's 130nm CMOS5L process through Tiny Tapeout. The competition die is
-now **8×4** tiles; every physical result below was measured at 6×4, before that
-change, and nothing has been hardened at 8×4 yet.
+targeting IHP's 130nm CMOS5L process through Tiny Tapeout: **8×4 tiles, five
+machines, 45 MHz**, hardened and prechecked by this repository's own CI.
  
 Five independent state machines bit-bang hardware protocols from firmware.
 Each executes one 32-bit row per clock cycle — no pipeline, no stalls, no
@@ -126,25 +125,40 @@ inject phase offset and jitter rather than producing clock-aligned edges.
  
 ## Physical status
 
+**The submission: 8x4 tiles, five machines, 45 MHz, through Tiny Tapeout's
+stock flow.** `src/` is hardened by this repository's own GitHub Actions
+(`tt-gds-action@ttihp27a`, `ihp-sg13cmos5l`) with the instruction memory in
+flip-flops -- no macros, no custom power grid -- and Tiny Tapeout's precheck
+and the gate-level run of `test/test.py` pass in the same CI.
+
+| | |
+|---|---|
+| Setup, every corner | met: **+1.63 ns** slow (1.08 V, 125 °C), +9.15 typ, +12.09 fast |
+| Hold | met, +0.108 ns worst |
+| DRC (router, Magic) / LVS / antenna | 0 / 0 / 0 (KLayout DRC is run by precheck) |
+| Utilization | 64.2%, 90,249 instances |
+
+At 50 MHz the same design misses setup at the slow corner by 0.665 ns, which
+the stock flow does not flag (it gates on the typical corner only); hence
+45 MHz. Every protocol in the conformance set has substantial headroom at that
+clock. Sources and every number: `docs/validation.md`, *signoff*.
+
+**The alternative, measured: CFGMEM macros.** The instruction memory can
+instead live in ten `CFGMEM_IHP16` latch macros, two per machine. Hardened
+locally with Tiny Tapeout's 8x4 pin template, that layout is signoff-clean at
+40 MHz (+2.99 ns slow corner), uses 46% of the die instead of 64%, and passes
+Tiny Tapeout's precheck run locally -- but it needs the macro views and a
+custom PDN step, so it is not what the CI builds. It is where the hardest
+physical finding of the project lives:
+
 ![Five state machines and ten CFGMEM_IHP16 macros on the 6x4 die](docs/img/layout-5sm.png)
 
-*The routed design, rendered from the signed-off GDS by KLayout. The four
-horizontal bands across the upper half are the ten instruction-memory macros,
-two per state machine, grouped into one block; everything below them is the
-contiguous standard-cell region. Macros are placed on the power-stripe grid —
-see below for why that is not optional. Die 1289.28 x 710.64 um, 59.3%
-instance utilization.*
+*The macro layout on the earlier 6x4 die, rendered from its signed-off GDS by
+KLayout. The four horizontal bands across the upper half are the ten
+instruction-memory macros, two per state machine, grouped into one block;
+everything below them is the contiguous standard-cell region. Macros are
+placed on the power-stripe grid -- see below for why that is not optional.*
 
- 
-Signoff clean at five machines: zero DRC (Magic, KLayout and the router), zero
-LVS errors on every sub-count, zero antenna violations, 0.02% worst-case IR
-drop.
- 
-Worst-case setup timing is −2.20 ns at the slow corner, so roughly 45 MHz.
-This is a violation against the 50 MHz template target, not a target that was
-met — see `docs/SPEC.md` §16. Every protocol in the conformance set has
-substantial headroom at that clock.
- 
 ![Metal4 power stripes and the ten macros](docs/img/pdn-macro-grid.png)
 
 *The same layout with everything hidden except the Metal4 power stripes (red)
@@ -165,20 +179,19 @@ area arithmetic overestimates how many fit. Both are documented in
 ## Known limits
  
 Inter-pin skew is measured, by SDF back-annotated gate-level simulation of the
-signed-off netlist at both corners: worst 0.707 ns, every pair passing with two
+6x4 macro netlist at both corners (not yet repeated on the submitted 8x4 build): worst 0.707 ns, every pair passing with two
 to three orders of magnitude of margin (`docs/skew-report.md`). That covers
 output pins only. Setup and hold on the pins a machine *reads* — MISO, TDO, SDA
 when the target drives it — has not been attempted. Phase independence has been
-tested on inputs only. Of 622 max-fanout violations, 320
+tested on inputs only. In the macro layout, of 622 max-fanout violations 320
 are inside the vendored memory macro and outside this design's control; the
-remaining 302 survived both available levers. `docs/SPEC.md` §16 is the
+remaining 302 survived both available levers. The submitted build reports 20
+max-slew violations at the slow corner, not yet analysed. `docs/SPEC.md` §16 is the
 complete list.
 
-**Die size.** The physical results here are all 6×4. The competition moved to
-8×4, which is not in the stock cmos5l tile table and needs a custom
-support-tools branch (`docs/area-study.md` §1.1). Whether the extra area buys a
-sixth machine or wider units is unmeasured; at 6×4 the ceiling was routing, not
-area.
+**Die size.** The submission is 8×4, hardened by Tiny Tapeout's stock flow
+and template. Five machines fill 64% of it with flip-flop instruction memory;
+more machines were not attempted for the submission.
 
 **SPI on hardware.** The FPGA JEDEC-ID read of a W25Q128JV passes in
 simulation against our own flash model, but has not yet worked on the bench.
