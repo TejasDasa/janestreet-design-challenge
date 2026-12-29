@@ -339,6 +339,47 @@ every affected run, in both row formats, and went unread:
 pin column at x=56.870 um is 2.880 um off the nearest tile stripe
 ```
 
+### 4.4 How AI was used, and why it does not decide what is true
+
+<!-- REVIEW (author): the division of labour below is drafted from the git
+history and the session record; confirm or correct before submission. -->
+
+Most of this repository was written with an AI coding assistant: Claude Code,
+running Anthropic's Claude Opus models. Of the 110 commits in the project's
+own history, 107 carry a `Co-Authored-By: Claude` trailer -- the RTL, the
+Python models, the testbenches, the formal harnesses, the flow scripts and
+first drafts of these documents. The author chose the direction and the
+trade-offs (for example, spending the 8x4 area on links and a fractional timer
+rather than three more machines), set what counted as done, and did
+everything physical: the FPGA bench, the wiring, the logic analyzer, the parts.
+
+That changes what the verification has to guard against. Generated code is
+fluent and self-consistent, and its characteristic failure is a test that
+agrees with the implementation because both came from the same
+misunderstanding. So no result here rests on the assistant's say-so, and the
+structure in §4.1-4.2 is aimed at exactly that failure:
+
+- **Two implementations, one authority.** The Python model is normative
+  (SPEC §0) and the RTL is checked against it every cycle; the spec's tables
+  are generated, not typed. Agreement between two independently written
+  artifacts is evidence; one artifact agreeing with itself is not.
+- **Checks written from the other side of the wire.** The examples' `check()`
+  decodes the way the device would (a WS2812 measures pulse widths); the FPGA
+  bridge testbench decodes at the real baud in nanoseconds, not in the chip's
+  own cycles. A check that reuses the design's numbers cannot catch them.
+- **Every check must be able to fail, and is made to.** Each formal property
+  ships with a deliberate break; mutation has a kill floor; new tests are run
+  against the old RTL first. The host-port race of SPEC §11.2 was found by the
+  first program written against the spec instead of the RTL, and its test
+  fails on the old design before it passes on the new one.
+- **Hardware nobody here wrote.** A USB-serial adapter, a logic analyzer, a
+  real flash part. That is the one kind of evidence no generated artifact can
+  produce -- and SPI against the real part still fails, which this document
+  says rather than smooths over.
+- **A record of being wrong.** §4.3 lists the conclusions that measurement
+  overturned. Several were confident, plausible and wrong in exactly the way
+  this section describes.
+
 ## 5. Physical result
 
 Five machines and ten CFGMEM macros on the 6×4 die, format D:
