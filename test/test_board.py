@@ -134,7 +134,8 @@ async def board_adapter_load_and_run(dut):
     def on_board():
         b = tt_board.Board(tt=fake)
         n_load = b.load(image)
-        trace, rx = b.step_run(cycles, design.get("stimulus"), design.get("watch", {}))
+        trace, rx = b.step_run(cycles, design.get("stimulus"), design.get("watch", {}),
+                               device=design.get("device"))
         b.run()
         return n_load, trace, rx
 

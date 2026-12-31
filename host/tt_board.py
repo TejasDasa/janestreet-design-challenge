@@ -163,11 +163,13 @@ class Board:
     def stop(self):
         self.tt.clock_project_stop()
 
-    def step_run(self, cycles, stimulus=None, watch=None, host=True):
+    def step_run(self, cycles, stimulus=None, watch=None, host=True, device=None):
         """Clock `cycles` times by hand. Meanwhile, if `host`, write the
         image's host_bytes and read its host_read through the byte port.
         `stimulus(t)` may return {pin: level} for pins 0-7 (ui_in) and 8-15
-        (uio). `watch` is {label: pin}; returns ({label: [level per clock]},
+        (uio). `device(t, uo_out)` is the same, but also sees uo_out as it
+        stood after the previous clock: a stand-in for the far end that
+        reacts to the chip. `watch` is {label: pin}; returns ({label: [level per clock]},
         {machine: bytes read}). Pins 0-7 in watch are uo_out, 8-15 are uio."""
         image = self.image
         hdr = image.get("host") if host else None
@@ -188,8 +190,11 @@ class Board:
                     rx, session = e.value or {}, None
                     ui = 0
             uio, oe = 0, 0
-            if stimulus:
-                for pin, v in stimulus(t).items():
+            drive = dict(stimulus(t)) if stimulus else {}
+            if device:
+                drive.update(device(t, uo))
+            if drive:
+                for pin, v in drive.items():
                     if pin < 8:
                         if not (hmask >> pin) & 1:
                             ui = (ui & ~(1 << pin)) | (int(v) << pin)

@@ -17,10 +17,13 @@ BENCH = os.path.abspath(os.path.join(RTL, "..", "isa_bench"))
 
 from cocotb_tools.runner import get_runner
 
-# The conformance six, plus CAN. CAN is not in the frozen encoding set -- it
-# is here because it is the only program that exercises the SPEC section 9
-# wider units as a protocol rather than as codes.
-PROGRAMS = ["uart_tx", "uart_rx", "spi", "i2c", "usb", "jtag", "can_tx"]
+# The conformance six, plus CAN and the UART detector. Neither is in the
+# frozen encoding set. CAN is here because it is the only program that
+# exercises the SPEC section 9 wider units as a protocol rather than as
+# codes; the detector because it is the only one that classifies a wire it
+# does not drive (isa_bench/detector.py, positive case).
+PROGRAMS = ["uart_tx", "uart_rx", "spi", "i2c", "usb", "jtag", "can_tx",
+            "uart_detect"]
 TIMESCALE = ("1ns", "1ps")
 
 # IMEM=cfgmem swaps the behavioural array for two CFGMEM_IHP16 macros, using the

@@ -53,6 +53,7 @@ async def load_and_run(dut):
     cycles = int(os.environ["STT_CYCLES"])
     design = _example().build(int(clock_hz))
     stim = design.get("stimulus")
+    device = design.get("device")
     watch = design.get("watch", {})
 
     period_ps = round(1e12 / clock_hz)
@@ -102,8 +103,11 @@ async def load_and_run(dut):
             except StopIteration as e:
                 rx, session = e.value or {}, None
         ui, uio = hui, 0
-        if stim:
-            for pin, v in stim(t).items():
+        drive = dict(stim(t)) if stim else {}
+        if device:
+            drive.update(device(t, uo))         # uo_out after the previous clock
+        if drive:
+            for pin, v in drive.items():
                 if pin < 8 and not (hmask >> pin) & 1:
                     ui = (ui & ~(1 << pin)) | (int(v) << pin)
                 elif pin >= 8:

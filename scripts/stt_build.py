@@ -181,14 +181,23 @@ def simulate_model(design, cycles):
             links.append(Link(machines[mk - 1]["core"], worlds[mk]))
 
     stim = design.get("stimulus")
+    device = design.get("device")
     shared.resolve()
     for t in range(cycles):
         for l in links:
             l.begin()
-        if stim:
-            for pin, v in stim(t).items():
-                if pin in stim_pins:
-                    shared.nets[f"in{pin}"].drive("stim", v)
+        drive = dict(stim(t)) if stim else {}
+        if device:
+            # uo_out as it stood after the previous clock, as on the RTL.
+            uo = 0
+            for pin in range(8):
+                h = shared.history.get(out_net.get(pin), [])
+                if h and h[-1]:
+                    uo |= 1 << pin
+            drive.update(device(t, uo))
+        for pin, v in drive.items():
+            if pin in stim_pins:
+                shared.nets[f"in{pin}"].drive("stim", v)
         shared.t = t
         shared.resolve()
         for w, m in zip(worlds, machines):
@@ -251,14 +260,6 @@ def main():
           + (f"stb ui_in[{image['host']['stb']}], din ui_in[{image['host']['din']}], "
              f"dout uo_out[{image['host']['dout']}]" if image["host"] else "not used"))
 
-    ok_all = True
-    trace, errors = simulate_model(design, cycles)
-    ok, msg = mod.check(trace, clock_hz)
-    print(f"  model ({cycles} cycles): {'PASS' if ok and not errors else 'FAIL'}  {msg}")
-    for e in errors[:5]:
-        print(f"    model error: {e}")
-    ok_all &= ok and not errors
-
     out_dir = a.emit or os.path.join(ROOT, "build", name)
     os.makedirs(out_dir, exist_ok=True)
     image_path = os.path.join(out_dir, "image.json")
@@ -272,16 +273,36 @@ def main():
                         os.path.join(out_dir, "tt_board.py"))
         print(f"  emitted {image_path}, stt_host.py and tt_board.py")
 
-    if a.rtl:
-        trace = run_rtl(a.example, image_path, cycles, clock_hz)
+    # SCENARIOS: one image, several worlds. The example reads STT_SCENARIO in
+    # build() and check(); it is in the environment, so the RTL runs see it.
+    scenarios = getattr(mod, "SCENARIOS", [None])
+    ok_all = True
+    for sc in scenarios:
+        if sc is not None:
+            os.environ["STT_SCENARIO"] = sc
+            print(f"  -- scenario {sc}")
+            design = mod.build(clock_hz)
+            # make_image also swaps this design's programs for their decoded
+            # encoding, so the model runs what the RTL runs.
+            if make_image(design, clock_hz)["machines"] != image["machines"]:
+                raise SystemExit("a scenario changed the programs; scenarios may only change the world")
+        cyc = a.cycles or design.get("cycles", 5000)
+        trace, errors = simulate_model(design, cyc)
         ok, msg = mod.check(trace, clock_hz)
-        print(f"  RTL   ({cycles} cycles after load): {'PASS' if ok else 'FAIL'}  {msg}")
-        ok_all &= ok
-    if a.board:
-        trace = run_rtl(a.example, image_path, cycles, clock_hz, module="test_board")
-        ok, msg = mod.check(trace, clock_hz)
-        print(f"  board adapter on RTL ({cycles} hand clocks): {'PASS' if ok else 'FAIL'}  {msg}")
-        ok_all &= ok
+        print(f"  model ({cyc} cycles): {'PASS' if ok and not errors else 'FAIL'}  {msg}")
+        for e in errors[:5]:
+            print(f"    model error: {e}")
+        ok_all &= ok and not errors
+        if a.rtl:
+            trace = run_rtl(a.example, image_path, cyc, clock_hz)
+            ok, msg = mod.check(trace, clock_hz)
+            print(f"  RTL   ({cyc} cycles after load): {'PASS' if ok else 'FAIL'}  {msg}")
+            ok_all &= ok
+        if a.board:
+            trace = run_rtl(a.example, image_path, cyc, clock_hz, module="test_board")
+            ok, msg = mod.check(trace, clock_hz)
+            print(f"  board adapter on RTL ({cyc} hand clocks): {'PASS' if ok else 'FAIL'}  {msg}")
+            ok_all &= ok
     print("OK" if ok_all else "FAIL")
     return 0 if ok_all else 1
 

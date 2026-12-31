@@ -74,7 +74,12 @@ inputs; 8-15 are `uio`, which can be either -- and the only place an open
 drain slot can actually release a line (§11.1). A machine with `link_in: 1`
 takes its TX bytes from the previous machine's `push` instead of the host.
 Optional: `host_bytes` to feed TX FIFOs, `host_read` to drain RX FIFOs,
-`stimulus` to drive input pins, `watch` for the pins to record.
+`stimulus(t)` to drive input pins, `device(t, uo_out)` for a far end that
+reacts to the chip's outputs (it sees `uo_out` as it stood after the
+previous clock), and `watch` for the pins to record. A module-level
+`SCENARIOS` list runs the same image against several worlds: `build()` and
+`check()` read the current one from the `STT_SCENARIO` environment variable,
+and the programs must not change between scenarios.
 
 **4. `check(trace)`: what correct means.** It gets one level per clock for
 each watched pin and returns pass or fail. The same function judges the
@@ -150,6 +155,9 @@ full speed under `run()`.
 |---|---|
 | [`ws2812.py`](../examples/ws2812.py) | A protocol nothing in the design anticipates: pulse-width encoded LED data, 10 rows, host-fed. Every pulse inside the WS2812B window at 50 MHz. |
 | [`uart_bridge.py`](../examples/uart_bridge.py) | Two unmodified reference programs joined by a link: UART in at 1 Mbaud, out at 3 Mbaud with a fractional period. No host in the data path. |
+| [`sniffer.py`](../examples/sniffer.py) | Five detectors on the same two wires: UART at three bauds, I²C and SPI, each raising its own flag pin. Uses `SCENARIOS`: one image, twelve worlds (each protocol, ±2% baud, I²C built to look like SPI, idle, noise), each with the flags it must raise. |
+| [`ab_feeds.py`](../examples/ab_feeds.py) | Exchange-style A/B feeds: bursts of UART frames on two lines, the same bytes, B trailing A by an exact, constant number of clocks. A link carries the bytes from A to B. |
+| [`latency_probe.py`](../examples/latency_probe.py) | Times a device's responses. Uses `device`: a simulated device under test that reacts to the chip's outputs. Four deadline monitors sort each response into five latency bins, switching exactly at the deadline. |
 
 The reference programs in `isa_bench/programs.py` -- UART, SPI, I2C master
 and target, JTAG, USB low speed -- are written the same way and are the
