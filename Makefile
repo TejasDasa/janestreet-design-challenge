@@ -430,6 +430,12 @@ fpga-bridge-sim:
 fpga-eth-sim:
 	@bash rtl2/tb/run_fpga_eth.sh
 
+# IRIG-B generator -> decoder on the whole FPGA design, about 3.3 s of signal
+# (several minutes of simulation): LOCK, and PPS on every frame start.
+.PHONY: fpga-irig-sim
+fpga-irig-sim:
+	@bash rtl2/tb/run_fpga_irig.sh
+
 # Formal properties of the decode and control logic, and the negative test for
 # each one. The negative tests are part of the gate: a break that PASSES means
 # the assertion cannot detect the bug it exists to detect, and this repo has

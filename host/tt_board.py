@@ -206,14 +206,16 @@ class Board:
             for label, pin in watch.items():
                 trace[label].append((uo >> pin) & 1 if pin < 8
                                     else (uio_lvl >> (pin - 8)) & 1)
-        return trace, rx
+        return trace, rx or getattr(self, "_rx", {})
 
     def _session(self, image):
         uo = self.uo
         if image.get("host_bytes"):
             uo = yield from stt_host.write_bytes(image, uo)
-        rx = {}
+        # Filled as bytes arrive, so a session the cycle budget cuts short
+        # (one draining a machine that never stops pushing) still reports them.
+        rx = self._rx = {}
         for k, n in image.get("host_read", {}).items():
-            got, uo = yield from stt_host.read_bytes(image, int(k), n, uo)
-            rx[k] = got
+            rx[k] = []
+            _, uo = yield from stt_host.read_bytes(image, int(k), n, uo, sink=rx[k])
         return rx

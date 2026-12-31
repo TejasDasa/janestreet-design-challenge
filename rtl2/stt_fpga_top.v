@@ -171,7 +171,7 @@ module stt_fpga_top #(
     ) u_hostread (
         .clk         (clk_sys),
         .rst_n       (rst_n),
-        .start       (ldr_done && STT_ROM_IS_ETH == 0),
+        .start       (ldr_done && STT_ROM_FEED_EN == 0),
         .wr_en       (HOST_WREN_I[0]),
         .wr_sel      (STT_ROM_HOST_WSEL),
         .wr_seq      (STT_ROM_HOST_WSEQ),
@@ -191,19 +191,20 @@ module stt_fpga_top #(
     );
 
     // -----------------------------------------------------------------------
-    // Ethernet frame feeder (eth10 ROM only)
+    // Frame feeder (eth10 and irig_b ROMs)
     // -----------------------------------------------------------------------
     // 10BASE-T needs a byte every 32 clocks for a whole frame, which
     // stt_hostread cannot sustain; stt_ethfeed writes back to back and resends
     // the frame every STT_ROM_ETH_EVERY clocks. Same pins: stb ui_in[7], din
-    // ui_in[6], dout from the ROM.
+    // ui_in[6], dout from the ROM. Under irig_b it feeds the IRIG-B
+    // generator one symbol code a bit, continuously (EVERY = 0).
     wire        ef_stb, ef_din;
     wire [31:0] ef_frames, ef_retries;
     stt_ethfeed #(.N(STT_ROM_ETH_N)) u_ethfeed (
         .clk         (clk_sys),
         .rst_n       (rst_n),
-        .start       (ldr_done && STT_ROM_IS_ETH != 0),
-        .sel         (3'd0),
+        .start       (ldr_done && STT_ROM_FEED_EN != 0),
+        .sel         (STT_ROM_FEED_SEL),
         .frame       (STT_ROM_ETH_FRAME),
         .every       (STT_ROM_ETH_EVERY),
         .dout        (uo_out[STT_ROM_HOST_DOUT]),
@@ -212,8 +213,8 @@ module stt_fpga_top #(
         .frames_sent (ef_frames),
         .retries     (ef_retries)
     );
-    wire host_stb = (STT_ROM_IS_ETH != 0) ? ef_stb : hr_stb;
-    wire host_din = (STT_ROM_IS_ETH != 0) ? ef_din : hr_din;
+    wire host_stb = (STT_ROM_FEED_EN != 0) ? ef_stb : hr_stb;
+    wire host_din = (STT_ROM_FEED_EN != 0) ? ef_din : hr_din;
 
     // The loader owns ui_in until it is done; the host owns it afterwards.
     assign ui_in = ldr_done ? {host_stb, host_din, 6'b0} : ldr_ui;
@@ -268,7 +269,10 @@ module stt_fpga_top #(
 
     // Under the eth10 ROM the LED toggles once per frame handed to the chip,
     // so with a frame a second it blinks at 0.5 Hz. Dark or solid: no frames.
-    assign led_status = (STT_ROM_IS_ETH != 0)      ? ef_frames[0] :
+    // Under irig_b the LED is LOCK: solid once the decoder has found the
+    // frame structure.
+    assign led_status = (STT_ROM_IS_IRIG != 0)     ? uo_out[STT_ROM_IRIG_LOCK] :
+                        (STT_ROM_IS_ETH != 0)      ? ef_frames[0] :
                         (STT_ROM_IS_BRIDGE != 0)   ? (br_act != 21'd0) :
                         (STT_ROM_IS_LOOPBACK != 0) ? hr_good[STT_ROM_LED_BIT]
                                                    : uo_out[0];

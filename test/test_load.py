@@ -35,14 +35,15 @@ def _example():
     return mod
 
 
-def _host_session(image):
+def _host_session(image, rx):
     uo = 0
     if image.get("host_bytes"):
         uo = yield from stt_host.write_bytes(image, uo)
-    rx = {}
+    # Filled as bytes arrive, so a session the cycle budget cuts short
+    # (one draining a machine that never stops pushing) still reports them.
     for k, n in image.get("host_read", {}).items():
-        got, uo = yield from stt_host.read_bytes(image, int(k), n, uo)
-        rx[k] = got
+        rx[k] = []
+        _, uo = yield from stt_host.read_bytes(image, int(k), n, uo, sink=rx[k])
     return rx
 
 
@@ -91,7 +92,8 @@ async def load_and_run(dut):
 
     host = image.get("host")
     hmask = ((1 << host["stb"]) | (1 << host["din"])) if host else 0
-    session = _host_session(image) if host else None
+    rx_live = {}
+    session = _host_session(image, rx_live) if host else None
     started, rx = False, {}
     trace = {label: [] for label in watch}
     # The uio pads: a pin the chip drives reads back its own level on uio_in,
@@ -126,9 +128,9 @@ async def load_and_run(dut):
             else:
                 b = pin - 8
                 trace[label].append((uio_out >> b) & 1 if (uio_oe >> b) & 1 else 1)
-    if session is not None:
+    if session is not None and all(n > 0 for n in image.get("host_read", {}).values()):
         dut._log.warning("host session still running when the cycle budget ran out")
-    trace["host_rx"] = rx
+    trace["host_rx"] = rx or rx_live
     if os.environ.get("STT_HOST_LOG"):
         dut._log.info(f"host frames (sel, wr, data, rxdata, status): {stt_host.LOG}")
     with open(os.environ["STT_TRACE"], "w") as f:

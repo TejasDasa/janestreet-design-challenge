@@ -99,12 +99,18 @@ def write_bytes(image, uo=0):
     return uo
 
 
-def read_bytes(image, k, n, uo=0, max_frames=100000):
-    """Pop up to n bytes from machine k's RX FIFO."""
-    got = []
-    for _ in range(max_frames):
-        if len(got) >= n:
+def read_bytes(image, k, n, uo=0, max_frames=100000, sink=None):
+    """Pop up to n bytes from machine k's RX FIFO. n <= 0 means keep reading
+    for as long as the caller keeps clocking: a machine that pushes for ever
+    has to be drained for ever, or its 4-deep FIFO overflows. `sink`, if
+    given, is the list the bytes are appended to as they arrive, so a caller
+    that stops early still has them."""
+    got = sink if sink is not None else []
+    frames = 0
+    while True:
+        if (n > 0 and len(got) >= n) or (n > 0 and frames >= max_frames):
             break
+        frames += 1
         data, status, uo = yield from frame(image["host"], k, 0, 0, uo)
         if status & 0x8:
             got.append(data)

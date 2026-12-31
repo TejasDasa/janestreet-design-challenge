@@ -174,6 +174,12 @@ ETH_TDP_PIN  = 0    # uo_out[0], JA1 -- 10BASE-T TD+
 ETH_TDM_PIN  = 1    # uo_out[1], JA2 -- 10BASE-T TD-
 ETH_DOUT_PIN = 2    # uo_out[2], JA3 -- host port data out
 ETH_EVERY_S  = 1.0  # one frame a second
+IR_GEN_PIN   = 0    # uo_out[0], JA1 -- the generated IRIG-B (copy)
+IR_PPS_PIN   = 1    # uo_out[1], JA2 -- PPS from the decoder
+IR_LOCK_PIN  = 2    # uo_out[2], JA3 -- LOCK (copy)
+IR_DOUT_PIN  = 3    # uo_out[3], JA4 -- host port data out
+IR_LINE_PAD  = 8    # uio[0]: generator -> decoder, through the pad
+IR_LOCK_PAD  = 9    # uio[1]: LOCK, read back by the decoder
 
 # UB_DEC_PIN needs no wire. A uio pin is bidirectional and its input path sees
 # what the chip drives, so a machine can read its own output back through the
@@ -454,6 +460,67 @@ def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
                 plan.drive(0, 2, pin)                      # quiet: slot 2 holds 0
             return None
 
+    elif which == "irig_b":
+        # Machine 0 GENERATES IRIG-B from one symbol code a bit (bit 0: still
+        # high after 2 ms, i.e. a 1 or a marker; bit 1: still high after 5 ms,
+        # a marker), fed by stt_ethfeed as a 100-byte frame, repeated. The
+        # time it carries is fixed: the chip has no adder to count seconds,
+        # and the decoder does not care. Machine 1 is examples/irig_b.py's
+        # decoder, unchanged, reading the generator through a uio pad.
+        if nsm < 2:
+            raise SystemExit("irig_b needs --nsm 2: generator on machine 0, "
+                             "decoder on machine 1")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "irig_b", os.path.join(ROOT, "examples", "irig_b.py"))
+        irig = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(irig)
+        dec = irig.core(f_sys_hz)
+        R = Row
+        gen_prog = SttProgram([
+            R("G0",  "fifo",   "GA",  "G0",  act=["load", "trst", "cload"], pins={0: "hi"}),
+            R("GA",  "tmr",    "GAC", "GA",  act=["cdec"]),
+            R("GAC", "cz",     "GB",  "GA"),                       # 2 ms
+            R("GB",  "srbit",  "GBH", "GBL"),
+            R("GBL", "always", "G2",         act=["shift", "cload_b"], pins={0: "lo"}),
+            R("GBH", "always", "G2",         act=["shift", "cload_b"]),
+            R("G2",  "tmr",    "G2C", "G2",  act=["cdec"]),
+            R("G2C", "cz",     "GC",  "G2"),                       # 5 ms
+            R("GC",  "srbit",  "GCH", "GCL"),
+            R("GCL", "always", "G3",         act=["cload_b"], pins={0: "lo"}),
+            R("GCH", "always", "G3",         act=["cload_b"]),
+            R("G3",  "tmr",    "G3C", "G3",  act=["cdec"]),
+            R("G3C", "cz",     "GD",  "G3"),                       # 8 ms
+            R("GD",  "always", "G4",         act=["cload"], pins={0: "lo"}),
+            R("G4",  "tmr",    "G4C", "G4",  act=["cdec"]),
+            R("G4C", "cz",     "G0",  "G4"),                       # 10 ms
+        ])
+        p, f = irig.period(f_sys_hz)
+        gen = SttCore(gen_prog, slots=[("irig", "pp")], ins=("in0", "in1"),
+                      period=p, period_frac=f, shift="right", fill="0",
+                      cload=(4, 6, 0), sr_width=8, c2load=0, init_pins=[0])
+        cores, progs = [gen, dec], [gen_prog, dec.p]
+        t = irig.START
+        sym = irig.frame_symbols(t["year"], t["day"], t["h"], t["m"], t["s"])
+        codes = [{0: 0, 1: 1, "M": 3}[v] for v in sym]
+        info.update(frame=codes, every=0, feed_sel=0,
+                    when=f"20{t['year']:02d} day {t['day']} {t['h']:02d}:{t['m']:02d}:{t['s']:02d}",
+                    host=dict(wr_en=0, wsel=0, rsel=1, dout_pin=IR_DOUT_PIN,
+                              stb_pin=LB_STB_PIN, din_pin=LB_DIN_PIN))
+
+        def plan_of(plan):
+            plan.drive(0, 0, IR_LINE_PAD)                  # generator -> pad
+            plan.drive(0, 0, IR_GEN_PIN)                   # and a copy on JA1
+            plan.drive(1, 0, IR_PPS_PIN)                   # PPS on JA2
+            plan.drive(1, 1, IR_LOCK_PAD)                  # LOCK -> pad
+            plan.drive(1, 1, IR_LOCK_PIN)                  # and a copy on JA3
+            plan.read(1, 0, IR_LINE_PAD)                   # decoder in0 = IRIG
+            plan.read(1, 1, IR_LOCK_PAD)                   # decoder in1 = LOCK
+            plan.host_port(IR_DOUT_PIN, LB_STB_PIN, LB_DIN_PIN)
+            for pin in range(4, 8):
+                plan.drive(0, 2, pin)                      # quiet
+            return None
+
     else:                                 # loopback
 
         if nsm < 2:
@@ -557,7 +624,7 @@ def main():
     ap.add_argument("--nsm", type=int, default=1)
     ap.add_argument("--program",
                     choices=("blink", "uart_tx", "loopback", "usb_loopback",
-                             "spi_flash", "uart_bridge", "eth10"),
+                             "spi_flash", "uart_bridge", "eth10", "irig_b"),
                     default="blink",
                     help="blink is the known-good fallback: if it stops "
                          "working, something regressed rather than the new "
@@ -658,6 +725,13 @@ def main():
                 f"//   relay              none: machine 0's push feeds machine "
                 f"1's TX FIFO (SPEC 9.1)\n"
                 f"//   host port          not assigned")
+    elif a.program == "irig_b":
+        what = (f"//   IRIG-B             0.5 ms tick, P {d['period']}\n"
+                f"//   machine 0          generator, a fixed frame ({i['when']}) "
+                f"fed by stt_ethfeed; out on uio[0] and JA{IR_GEN_PIN + 1}\n"
+                f"//   machine 1          examples/irig_b.py decoder; PPS JA{IR_PPS_PIN + 1}, "
+                f"LOCK JA{IR_LOCK_PIN + 1} (and uio[1], read back)\n"
+                f"//   host port          dout pin {IR_DOUT_PIN} (JA4), stb ui_in[7], din ui_in[6]")
     elif a.program == "eth10":
         what = (f"//   10BASE-T transmit  4 clocks a bit at 40 MHz; link pulse every 16 ms\n"
                 f"//   machine 0          eth10_tx (examples/eth10_tx.py), TD+ pin "
@@ -794,8 +868,12 @@ def main():
         # both line rates, so the testbench drives and checks the wire at the
         # baud a PC would use rather than at a cycle count copied from here.
         f"localparam integer STT_ROM_IS_BRIDGE = {1 if a.program == 'uart_bridge' else 0};",
-        # 10BASE-T: the frame stt_ethfeed writes, and how often.
+        # 10BASE-T and IRIG-B: the frame stt_ethfeed writes, where, and how often.
         f"localparam integer STT_ROM_IS_ETH = {1 if a.program == 'eth10' else 0};",
+        f"localparam integer STT_ROM_IS_IRIG = {1 if a.program == 'irig_b' else 0};",
+        f"localparam integer STT_ROM_FEED_EN = {1 if a.program in ('eth10', 'irig_b') else 0};",
+        f"localparam [2:0]   STT_ROM_FEED_SEL = 3'd{i.get('feed_sel', 0)};",
+        f"localparam integer STT_ROM_IRIG_LOCK = {IR_LOCK_PIN};",
         f"localparam integer STT_ROM_ETH_N = {len(i.get('frame', [0]))};",
         vh(seq_word(i.get('frame', [0])), "STT_ROM_ETH_FRAME", 8 * len(i.get('frame', [0]))),
         f"localparam [31:0]  STT_ROM_ETH_EVERY = 32'd{i.get('every', 0)};",
@@ -868,6 +946,9 @@ def main():
         print(f"  machine 1      uart_tx -> pin {BR_TX_PIN} (JA2), P {i['p_out']} "
               f"F {i['f_out']}: {i['got_out']:.2f} baud ({i['err_out'] * 100:+.4f}%)")
         print(f"  link           machine 0 push -> machine 1 TX FIFO; no host port")
+    elif a.program == "irig_b":
+        print(f"  IRIG-B         generator m0 -> uio[0] -> decoder m1; frame {i['when']}")
+        print(f"  pins           gen JA1, PPS JA2, LOCK JA3, host dout JA4")
     elif a.program == "eth10":
         print(f"  10BASE-T TX    TD+ pin {ETH_TDP_PIN} (JA1), TD- pin {ETH_TDM_PIN} (JA2)")
         print(f"  frame          {len(i['frame'])} bytes, every {ETH_EVERY_S:g} s")
