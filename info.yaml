@@ -1,6 +1,6 @@
 # Tiny Tapeout project information
 project:
-  title:        "STT: a programmable protocol emulator"      # Project title
+  title:        "Hydra: a programmable protocol emulator"      # Project title
   author:       "Tejas Dasa"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Five firmware state machines, one 32-bit row per clock, that bit-bang UART, SPI, I2C, JTAG, USB LS and more on any pin"      # One line description of what your project does

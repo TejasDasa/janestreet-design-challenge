@@ -1,6 +1,6 @@
 // stt_fpga_top.v
 //
-// FPGA wrapper for the STT protocol emulator on a Digilent Cora Z7-07S.
+// FPGA wrapper for the Hydra protocol emulator on a Digilent Cora Z7-07S.
 //
 // Does three things the ASIC boundary does not need:
 //   1. Brings the board's 125 MHz clock down to a bring-up frequency.

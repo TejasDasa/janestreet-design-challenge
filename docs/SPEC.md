@@ -1,4 +1,4 @@
-# STT protocol emulator — instruction set specification
+# Hydra protocol emulator — STT instruction set specification
 
 **Status: normative.** This document states what the chip does. It is the
 single source of truth for RTL, verification, the assembler and the competition

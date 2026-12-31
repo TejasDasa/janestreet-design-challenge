@@ -1,6 +1,6 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# STT — a programmable protocol emulator ASIC
+# Hydra — a programmable protocol emulator ASIC
  
 An open-source protocol emulator for the [Jane Street ASIC design
 competition](https://blog.janestreet.com/protocol-emulator-asic-competition/),
@@ -12,6 +12,10 @@ Each executes one 32-bit row per clock cycle — no pipeline, no stalls, no
 skipped cycles — which makes protocol timing something you read off the
 program rather than count and hope about. Which protocols the chip speaks is
 reprogrammable after fabrication.
+ 
+In the code and the specification each machine is an **STT**
+(state-transition table), which is why files and the Tiny Tapeout top module
+are named `stt_*` and `tt_um_stt`.
  
 Implemented and passing: UART TX, UART RX, SPI mode 0, I²C master, USB
 low-speed token TX, JTAG TAP, CAN, and a UART protocol detector, all in
@@ -28,9 +32,8 @@ worked on hardware.**
   chip was not designed for, without touching the RTL: edit a file in
   `examples/`, then `python3 scripts/stt_build.py examples/ws2812.py --rtl`
   runs it on the model and on the RTL, loaded through the pins.
-- **[`docs/writeup.md`](docs/writeup.md)** — the argument: what the
-  architecture makes possible, why the shared units exist, and what the
-  verification found.
+- **[`docs/writeup.md`](docs/writeup.md)** — the story: where the design
+  started, what changed and why, and what the submitted chip can do.
 - **[`docs/validation.md`](docs/validation.md)** — the evidence table: every
   validated claim with the method that established it (hardware, simulation,
   formal, gate-level or signoff) and the artifact that reproduces it, plus what

@@ -1,12 +1,12 @@
 <!---
 This file is used to generate the Tiny Tapeout datasheet. The full design
 documentation is docs/SPEC.md (architecture and instruction set) and
-docs/writeup.md (the argument and the verification).
+docs/writeup.md (the story of the design and its verification).
 -->
 
 ## How it works
 
-Five independent state machines bit-bang hardware protocols from firmware.
+Hydra is a programmable protocol emulator. Five independent state machines bit-bang hardware protocols from firmware.
 Each runs a program of up to 32 rows, executes exactly one 32-bit row per
 clock -- no pipeline, no stalls -- and owns a shift register, three counters,
 a CRC unit, a timer with a fractional period, and 4-deep TX and RX FIFOs.

@@ -1,4 +1,4 @@
-# STT protocol emulator — area characterization on IHP sg13cmos5l
+# Hydra protocol emulator — area characterization on IHP sg13cmos5l
 
 Area-only study of the programmable state-table (STT) architecture, to inform
 freezing the instruction encoding. No place-and-route of our own design, no
