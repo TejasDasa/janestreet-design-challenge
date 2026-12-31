@@ -94,6 +94,11 @@ async def load_and_run(dut):
     session = _host_session(image) if host else None
     started, rx = False, {}
     trace = {label: [] for label in watch}
+    # The uio pads: a pin the chip drives reads back its own level on uio_in,
+    # as on silicon (and as the model's shared nets and test_board's FakeTT
+    # do). Without this, a program that reads its own uio output back -- the
+    # USB receiver's decoded-bit loopback -- would see nothing.
+    uio_out, uio_oe = 0, 0
     for t in range(cycles):
         hui = 0
         if session is not None:
@@ -112,6 +117,7 @@ async def load_and_run(dut):
                     ui = (ui & ~(1 << pin)) | (int(v) << pin)
                 elif pin >= 8:
                     uio |= int(v) << (pin - 8)
+        uio = (uio & ~uio_oe) | (uio_out & uio_oe)
         uo = await clock(ui, uio)
         uio_out, uio_oe = int(dut.uio_out.value), int(dut.uio_oe.value)
         for label, pin in watch.items():
