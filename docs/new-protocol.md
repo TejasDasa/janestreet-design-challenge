@@ -157,6 +157,7 @@ full speed under `run()`.
 | [`uart_bridge.py`](../examples/uart_bridge.py) | Two unmodified reference programs joined by a link: UART in at 1 Mbaud, out at 3 Mbaud with a fractional period. No host in the data path. |
 | [`sniffer.py`](../examples/sniffer.py) | Five detectors on the same two wires: UART at three bauds, I²C and SPI, each raising its own flag pin. Uses `SCENARIOS`: one image, twelve worlds (each protocol, ±2% baud, I²C built to look like SPI, idle, noise), each with the flags it must raise. |
 | [`ab_feeds.py`](../examples/ab_feeds.py) | Exchange-style A/B feeds: bursts of UART frames on two lines, the same bytes, B trailing A by an exact, constant number of clocks. A link carries the bytes from A to B. |
+| [`eth10_tx.py`](../examples/eth10_tx.py) | 10BASE-T Ethernet transmit from two pins: Manchester at 10 Mbit/s on the D+/D- pair slot, link pulses every 16 ms, host-supplied frames with CRC-32. Needs a 40 MHz clock (4 clocks a bit). FPGA bench procedure: [`eth10-bench.md`](eth10-bench.md). |
 | [`latency_probe.py`](../examples/latency_probe.py) | Times a device's responses. Uses `device`: a simulated device under test that reacts to the chip's outputs. Four deadline monitors sort each response into five latency bins, switching exactly at the deadline. |
 
 The reference programs in `isa_bench/programs.py` -- UART, SPI, I2C master

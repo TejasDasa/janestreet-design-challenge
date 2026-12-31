@@ -170,6 +170,11 @@ SF_MISO_PIN  = 8    # uio[0],    JB1 <- flash DO, RELEASED by an open-drain slot
 BR_RX_PIN    = 8    # uio[0],    JB1 <- adapter TXD, released open drain
 BR_TX_PIN    = 1    # uo_out[1], JA2 -> adapter RXD
 #
+ETH_TDP_PIN  = 0    # uo_out[0], JA1 -- 10BASE-T TD+
+ETH_TDM_PIN  = 1    # uo_out[1], JA2 -- 10BASE-T TD-
+ETH_DOUT_PIN = 2    # uo_out[2], JA3 -- host port data out
+ETH_EVERY_S  = 1.0  # one frame a second
+
 # UB_DEC_PIN needs no wire. A uio pin is bidirectional and its input path sees
 # what the chip drives, so a machine can read its own output back through the
 # pad. That is the whole of the self-loopback on this side.
@@ -418,6 +423,37 @@ def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
                     plan.drive(0, 0, pin)                  # uio: released
             return None
 
+    elif which == "eth10":
+        # The program, its configuration and the frame all come from
+        # examples/eth10_tx.py, so the FPGA runs exactly what the model and
+        # RTL checks run. The frame is fed by stt_ethfeed, not stt_hostread:
+        # 10BASE-T takes a byte every 32 clocks for the whole frame, and
+        # stt_hostread alternates writes with reads (~48 clocks a byte) and
+        # holds at most 16 bytes.
+        if abs(f_sys_hz - 40e6) > 1:
+            raise SystemExit("eth10 needs a 40 MHz clk_sys: --fsys 40e6, and "
+                             "the Clocking Wizard regenerated for 40 MHz")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "eth10_tx", os.path.join(ROOT, "examples", "eth10_tx.py"))
+        eth = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(eth)
+        os.environ["STT_SCENARIO"] = "frame"
+        core = eth.build(40_000_000)["machines"][0]["core"]
+        cores, progs = [core], [core.p]
+        frame = list(eth.frame_bytes())
+        info.update(frame=frame, every=int(ETH_EVERY_S * f_sys_hz),
+                    host=dict(wr_en=0, wsel=0, rsel=0, dout_pin=ETH_DOUT_PIN,
+                              stb_pin=LB_STB_PIN, din_pin=LB_DIN_PIN))
+
+        def plan_of(plan):
+            plan.drive(0, 0, ETH_TDM_PIN)                  # pair slot 0: TD-
+            plan.drive(0, 1, ETH_TDP_PIN)                  # pair slot 1: TD+
+            plan.host_port(ETH_DOUT_PIN, LB_STB_PIN, LB_DIN_PIN)
+            for pin in range(3, 8):
+                plan.drive(0, 2, pin)                      # quiet: slot 2 holds 0
+            return None
+
     else:                                 # loopback
 
         if nsm < 2:
@@ -514,10 +550,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fclk", type=float, default=125e6, help="board clock Hz")
     ap.add_argument("--div", type=int, default=8, help="stt_fpga_top DIV")
+    ap.add_argument("--fsys", type=float, default=None,
+                    help="clk_sys in Hz, overriding --fclk/--div: for a "
+                         "Clocking Wizard output that is not 125 MHz divided "
+                         "by a whole number (eth10 needs 40 MHz)")
     ap.add_argument("--nsm", type=int, default=1)
     ap.add_argument("--program",
                     choices=("blink", "uart_tx", "loopback", "usb_loopback",
-                             "spi_flash", "uart_bridge"),
+                             "spi_flash", "uart_bridge", "eth10"),
                     default="blink",
                     help="blink is the known-good fallback: if it stops "
                          "working, something regressed rather than the new "
@@ -556,7 +596,7 @@ def main():
     ap.add_argument("-o", "--out", default=None)
     a = ap.parse_args()
 
-    f_sys = a.fclk / a.div
+    f_sys = a.fsys if a.fsys else a.fclk / a.div
     baud = a.baud if a.baud is not None else (
         115200 if a.program == "uart_bridge" else 9600)
     # 0x55 is right for a TX-only test: it alternates, so baud error shows up
@@ -618,6 +658,13 @@ def main():
                 f"//   relay              none: machine 0's push feeds machine "
                 f"1's TX FIFO (SPEC 9.1)\n"
                 f"//   host port          not assigned")
+    elif a.program == "eth10":
+        what = (f"//   10BASE-T transmit  4 clocks a bit at 40 MHz; link pulse every 16 ms\n"
+                f"//   machine 0          eth10_tx (examples/eth10_tx.py), TD+ pin "
+                f"{ETH_TDP_PIN} (JA1), TD- pin {ETH_TDM_PIN} (JA2)\n"
+                f"//   frame              {len(i['frame'])} bytes incl. preamble and "
+                f"FCS, every {ETH_EVERY_S:g} s, fed by stt_ethfeed\n"
+                f"//   host port          dout pin {ETH_DOUT_PIN} (JA3), stb ui_in[7], din ui_in[6]")
     elif a.program == "loopback":
         what = (f"//   bit period P       {d['period']} cycles = "
                 f"{d['period'] / f_sys * 1e6:.3f} us\n"
@@ -650,7 +697,7 @@ def main():
     # localparams the committed stt_rom.vh did not yet define.
     defaults = {act.dest: act.default for act in ap._actions}
     repro = ["python3", "scripts/gen_fpga_rom.py"]
-    for dest in ("program", "nsm", "div", "fclk", "baud", "baud_out", "frac",
+    for dest in ("program", "nsm", "div", "fclk", "fsys", "baud", "baud_out", "frac",
                  "byte", "sck_div", "jedec_mid", "usb_period", "period",
                  "seconds"):
         val = getattr(a, dest, None)
@@ -662,7 +709,8 @@ def main():
         elif dest in ("byte", "jedec_mid"):
             repro += [flag, hex(val)]
         else:
-            repro += [flag, f"{val:g}" if isinstance(val, float) else str(val)]
+            repro += [flag, (f"{val:.0f}" if dest == "fsys" else f"{val:g}")
+                      if isinstance(val, float) else str(val)]
     repro += ["-o", a.out or "rtl2/stt_rom.vh"]
     repro_line = " ".join(repro)
 
@@ -746,6 +794,11 @@ def main():
         # both line rates, so the testbench drives and checks the wire at the
         # baud a PC would use rather than at a cycle count copied from here.
         f"localparam integer STT_ROM_IS_BRIDGE = {1 if a.program == 'uart_bridge' else 0};",
+        # 10BASE-T: the frame stt_ethfeed writes, and how often.
+        f"localparam integer STT_ROM_IS_ETH = {1 if a.program == 'eth10' else 0};",
+        f"localparam integer STT_ROM_ETH_N = {len(i.get('frame', [0]))};",
+        vh(seq_word(i.get('frame', [0])), "STT_ROM_ETH_FRAME", 8 * len(i.get('frame', [0]))),
+        f"localparam [31:0]  STT_ROM_ETH_EVERY = 32'd{i.get('every', 0)};",
         f"localparam integer STT_ROM_BRIDGE_TX = {i.get('tx_pin', 1)};",
         f"localparam integer STT_ROM_BAUD_IN  = {i.get('baud_want', 0) if a.program == 'uart_bridge' else 0};",
         f"localparam integer STT_ROM_BAUD_OUT = {i.get('baud_out', 0) if a.program == 'uart_bridge' else 0};",
@@ -815,6 +868,10 @@ def main():
         print(f"  machine 1      uart_tx -> pin {BR_TX_PIN} (JA2), P {i['p_out']} "
               f"F {i['f_out']}: {i['got_out']:.2f} baud ({i['err_out'] * 100:+.4f}%)")
         print(f"  link           machine 0 push -> machine 1 TX FIFO; no host port")
+    elif a.program == "eth10":
+        print(f"  10BASE-T TX    TD+ pin {ETH_TDP_PIN} (JA1), TD- pin {ETH_TDM_PIN} (JA2)")
+        print(f"  frame          {len(i['frame'])} bytes, every {ETH_EVERY_S:g} s")
+        print(f"  host port      dout {ETH_DOUT_PIN}, stb 7, din 6 (stt_ethfeed)")
     elif a.program == "loopback":
         print(f"  P              {d['period']} cycles = "
               f"{d['period'] / f_sys * 1e6:.3f} us per bit")

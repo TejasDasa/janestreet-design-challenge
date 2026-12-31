@@ -23,6 +23,7 @@ set srcs {
     stt_fpga_top.v
     stt_loader.v
     stt_hostread.v
+    stt_ethfeed.v
     tt_um_stt.v
     stt_chip.v
     stt_array.v

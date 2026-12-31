@@ -278,14 +278,21 @@ def main():
     scenarios = getattr(mod, "SCENARIOS", [None])
     ok_all = True
     for sc in scenarios:
+        sc_image = image_path
         if sc is not None:
             os.environ["STT_SCENARIO"] = sc
             print(f"  -- scenario {sc}")
             design = mod.build(clock_hz)
             # make_image also swaps this design's programs for their decoded
             # encoding, so the model runs what the RTL runs.
-            if make_image(design, clock_hz)["machines"] != image["machines"]:
+            img = make_image(design, clock_hz)
+            if img["machines"] != image["machines"] or img["sel"] != image["sel"]:
                 raise SystemExit("a scenario changed the programs; scenarios may only change the world")
+            # The world can include host bytes, which travel in the image, so
+            # each scenario's RTL run loads its own.
+            sc_image = os.path.join(out_dir, f"image.{sc}.json")
+            with open(sc_image, "w") as f:
+                json.dump(img, f, indent=1)
         cyc = a.cycles or design.get("cycles", 5000)
         trace, errors = simulate_model(design, cyc)
         ok, msg = mod.check(trace, clock_hz)
@@ -294,12 +301,12 @@ def main():
             print(f"    model error: {e}")
         ok_all &= ok and not errors
         if a.rtl:
-            trace = run_rtl(a.example, image_path, cyc, clock_hz)
+            trace = run_rtl(a.example, sc_image, cyc, clock_hz)
             ok, msg = mod.check(trace, clock_hz)
             print(f"  RTL   ({cyc} cycles after load): {'PASS' if ok else 'FAIL'}  {msg}")
             ok_all &= ok
         if a.board:
-            trace = run_rtl(a.example, image_path, cyc, clock_hz, module="test_board")
+            trace = run_rtl(a.example, sc_image, cyc, clock_hz, module="test_board")
             ok, msg = mod.check(trace, clock_hz)
             print(f"  board adapter on RTL ({cyc} hand clocks): {'PASS' if ok else 'FAIL'}  {msg}")
             ok_all &= ok

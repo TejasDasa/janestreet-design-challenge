@@ -424,6 +424,12 @@ rtl2-link:
 fpga-bridge-sim:
 	@bash rtl2/tb/run_fpga_bridge.sh
 
+# 10BASE-T transmit on the whole FPGA design at 40 MHz (loader, frame feeder,
+# chip), judged by the receiver in examples/eth10_tx.py.
+.PHONY: fpga-eth-sim
+fpga-eth-sim:
+	@bash rtl2/tb/run_fpga_eth.sh
+
 # Formal properties of the decode and control logic, and the negative test for
 # each one. The negative tests are part of the gate: a break that PASSES means
 # the assertion cannot detect the bug it exists to detect, and this repo has
