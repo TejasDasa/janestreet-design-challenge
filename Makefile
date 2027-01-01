@@ -432,6 +432,23 @@ fpga-eth-sim:
 
 # IRIG-B generator -> decoder on the whole FPGA design, about 3.3 s of signal
 # (several minutes of simulation): LOCK, and PPS on every frame start.
+# SPI flash read on the FPGA design: against our flash model, at a slow SCK,
+# and with MOSI jumpered to MISO (the bench's first debugging step).
+.PHONY: fpga-spi-sim
+fpga-spi-sim:
+	@bash rtl2/tb/run_fpga_spi.sh
+
+# The kit examples that run on the FPGA (sniffer, ab_feeds, latency_probe),
+# each on the whole FPGA design and judged by the example's own check().
+.PHONY: fpga-example-sim
+fpga-example-sim:
+	@for e in latency_probe ab_feeds sniffer; do python3 scripts/fpga_example_sim.py $$e || exit 1; done
+
+# The logic-analyzer checker, on synthetic captures made from the models.
+.PHONY: bench-selftest
+bench-selftest:
+	@python3 scripts/bench_check.py selftest | tail -1
+
 .PHONY: fpga-irig-sim
 fpga-irig-sim:
 	@bash rtl2/tb/run_fpga_irig.sh

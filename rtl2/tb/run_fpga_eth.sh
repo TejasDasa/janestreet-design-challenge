@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-SRCS="rtl2/stt_fpga_top.v rtl2/stt_loader.v rtl2/stt_hostread.v rtl2/stt_ethfeed.v
+SRCS="rtl2/stt_fpga_top.v rtl2/stt_loader.v rtl2/stt_hostread.v rtl2/stt_ethfeed.v rtl2/stt_responder.v
       rtl2/tt_um_stt.v rtl2/stt_chip.v rtl2/stt_array.v rtl2/stt_top.v
       rtl2/stt_core.v rtl2/stt_config.v rtl2/stt_imem.v rtl2/stt_iomux.v
       rtl2/stt_fifo.v rtl2/stt_hostbuf.v rtl2/stt_hostport.v

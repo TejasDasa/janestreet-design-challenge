@@ -85,10 +85,19 @@ module stt_fpga_top #(
     wire [7:0] uio_oe;
     wire [7:0] uio_in;
 
+    // Under a latency_probe ROM, stt_responder (below) drives JB1 and JB2:
+    // the request echo and the ACK the probe's monitors time. The chip does
+    // not drive those pins (that example has no host port, so unclaimed uio
+    // pins are released, SPEC 11.1).
+    wire rs_echo, rs_ack;
     genvar i;
     generate
         for (i = 0; i < 8; i = i + 1) begin : g_uio
-            assign uio[i] = uio_oe[i] ? uio_out[i] : 1'bz;
+            if (i < 2)
+                assign uio[i] = (STT_ROM_PROBE != 0) ? (i == 0 ? rs_echo : rs_ack)
+                              : uio_oe[i] ? uio_out[i] : 1'bz;
+            else
+                assign uio[i] = uio_oe[i] ? uio_out[i] : 1'bz;
         end
     endgenerate
 
@@ -216,8 +225,23 @@ module stt_fpga_top #(
     wire host_stb = (STT_ROM_FEED_EN != 0) ? ef_stb : hr_stb;
     wire host_din = (STT_ROM_FEED_EN != 0) ? ef_din : hr_din;
 
-    // The loader owns ui_in until it is done; the host owns it afterwards.
-    assign ui_in = ldr_done ? {host_stb, host_din, 6'b0} : ldr_ui;
+    // The loader owns ui_in until it is done; the host owns it afterwards,
+    // with any constant input an example needs held high (STT_ROM_UI_SET:
+    // ab_feeds' GO).
+    assign ui_in = ldr_done ? ({host_stb, host_din, 6'b0} | STT_ROM_UI_SET) : ldr_ui;
+
+    // -----------------------------------------------------------------------
+    // Device under test for the latency probe (latency_probe ROM only)
+    // -----------------------------------------------------------------------
+    stt_responder #(.N(STT_ROM_PROBE_N)) u_responder (
+        .clk   (clk_sys),
+        .rst_n (rst_n),
+        .start (ldr_done && STT_ROM_PROBE != 0),
+        .req   (uo_out[0]),
+        .lat   (STT_ROM_PROBE_LAT),
+        .echo  (rs_echo),
+        .ack   (rs_ack)
+    );
 
     // -----------------------------------------------------------------------
     // The design

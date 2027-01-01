@@ -28,8 +28,18 @@ module tb_fpga_spi;
   wire cs_n = uo_out[2];
   wire utx  = uo_out[3];
 
-  spi_flash_model u_flash (.cs_n(cs_n), .clk(sck), .di(mosi), .dout(uio[0]));
-  pullup (uio[0]);                      // the breakout's net, and the chip released it
+  // LOOP = 1 is the bench's MOSI-to-MISO jumper (JA1 to JB1) in place of the
+  // flash: the chip must read back exactly what it sent (gen_fpga_rom.py
+  // --spi-loop), which tests its receive path with no flash involved.
+  parameter integer LOOP = 0;
+  generate
+    if (LOOP) begin : g_loop
+      assign uio[0] = mosi;
+    end else begin : g_flash
+      spi_flash_model u_flash (.cs_n(cs_n), .clk(sck), .di(mosi), .dout(uio[0]));
+      pullup (uio[0]);                  // the breakout's net, and the chip released it
+    end
+  endgenerate
   pullup (uio[1]); pullup (uio[2]); pullup (uio[3]);
   pullup (uio[4]); pullup (uio[5]); pullup (uio[6]); pullup (uio[7]);
 

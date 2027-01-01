@@ -24,6 +24,7 @@ set srcs {
     stt_loader.v
     stt_hostread.v
     stt_ethfeed.v
+    stt_responder.v
     tt_um_stt.v
     stt_chip.v
     stt_array.v

@@ -196,9 +196,50 @@ def pad_rows(prog):
     return words, words + [0] * (STT_ROWS - len(words))
 
 
+# Kit examples on the FPGA. On the board, ui_in belongs to the loader and the
+# host port, so an example's INPUTS move to the Pmod JB (uio) pins, and a few
+# examples need a constant adjusted for a 15.625 MHz clock. `responder` puts
+# stt_responder (a device under test with a known latency list) on JB1/JB2.
+FPGA_EXAMPLES = {
+    # At 15.625 MHz two sniffer scenarios are beyond the clock's resolution:
+    # UART 2% above 921600 (a half-bit is 8.5 clocks, and a clock of rounding
+    # eats the +/-2.5% window) and SPI at 5 MHz (3 clocks a bit). Both pass at
+    # 45 MHz; the FPGA simulation runs the rest.
+    "sniffer": dict(overrides={"LINE0": 8, "LINE1": 9},
+                    sim_scenarios=["uart_230400", "uart_460800", "uart_921600",
+                                   "uart_903000", "uart_115200", "i2c_1mhz",
+                                   "i2c_zeros", "idle", "clock_only", "noise"],
+                    pins="line 0 on JB1, line 1 on JB2; flags uart230k..spi on JA1..JA5"),
+    # GO stays on ui_in[2] and the wrapper holds it high after loading
+    # (ui_set): on a uio pin it would be an input the chip drives, because
+    # this example uses the host port (SPEC 11.1).
+    "ab_feeds": dict(overrides={"BAUD": None}, ui_set=0x04,
+                     pins="feed A on JA1, feed B on JA2; GO held high by the wrapper"),
+    "latency_probe": dict(overrides={"ECHO_PIN": 8, "ACK_PIN": 9}, responder=True,
+                          pins="REQ on JA1, late flags on JA2..JA5; the responder's "
+                               "echo and ACK on JB1, JB2"),
+}
+
+
+def load_example_module(name, f_sys_hz, scenario=None):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(ROOT, "examples", name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for k, v in FPGA_EXAMPLES.get(name, {}).get("overrides", {}).items():
+        if k == "BAUD" and v is None:
+            v = int(round(f_sys_hz / 10))            # 10 clocks a bit, exactly
+        setattr(mod, k, v)
+    if hasattr(mod, "SCENARIOS"):
+        os.environ["STT_SCENARIO"] = scenario or mod.SCENARIOS[0]
+    return mod
+
+
 def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
           usb_period=10, usb_token=(0x2D, 0x3A),
-          sck_div=64, jedec_mid=0x70, baud_out=None, frac=True):
+          sck_div=64, jedec_mid=0x70, baud_out=None, frac=True,
+          example=None, scenario=None, spi_send=None, spi_loop=False):
     """Returns everything the ROM and the report need.
 
     `cores` and `progs` are per machine, index 0 first. A machine with no
@@ -291,8 +332,10 @@ def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
         # keeps CS low while its TX FIFO has bytes, so four bytes is one
         # transaction; the first byte read back is whatever DO held while the
         # command was going out.
-        wseq = [0x9F, 0x00, 0x00, 0x00]
-        rseq = [0xFF, 0xEF, jedec_mid, 0x18]
+        wseq = list(spi_send) if spi_send else [0x9F, 0x00, 0x00, 0x00]
+        # With MOSI jumpered to MISO (--spi-loop) the machine must read back
+        # exactly what it sent: that tests the receive path with no flash.
+        rseq = list(wseq) if spi_loop else [0xFF, 0xEF, jedec_mid, 0x18]
         info.update(period=period, sck_div=sck_div,
                     sck_hz=f_sys_hz / sck_div, baud_got=uart_got,
                     baud_err=uart_err, baud_want=baud,
@@ -521,6 +564,49 @@ def build(nsm, f_sys_hz, which, seconds, period, baud, byte,
                 plan.drive(0, 2, pin)                      # quiet
             return None
 
+    elif which == "example":
+        if example not in FPGA_EXAMPLES:
+            raise SystemExit(f"--example: one of {sorted(FPGA_EXAMPLES)}")
+        spec_ex = FPGA_EXAMPLES[example]
+        mod = load_example_module(example, f_sys_hz, scenario)
+        design = mod.build(int(round(f_sys_hz)))
+        machines = design["machines"]
+        if nsm < len(machines):
+            raise SystemExit(f"{example} needs --nsm {len(machines)}")
+        cores = [m["core"] for m in machines]
+        progs = [c.p for c in cores]
+        sys.path.insert(0, HERE)
+        import stt_build
+        host = None
+        if stt_build.uses_host(design):
+            used = {pin for _, _, pin in design.get("drive", [])}
+            dout = max(p for p in range(8) if p not in used)
+            host = dict(wr_en=0, wsel=0, rsel=0, dout_pin=dout,
+                        stb_pin=LB_STB_PIN, din_pin=LB_DIN_PIN)
+        feed = design.get("host_bytes", {})
+        if len(feed) > 1:
+            raise SystemExit("the FPGA frame feeder feeds one machine")
+        feed_sel, frame = (next(iter(feed.items())) if feed else (0, [0]))
+        lat = list(getattr(mod, "LATENCIES", [])) if spec_ex.get("responder") else []
+        info.update(link_in=[m.get("link_in", 0) for m in machines],
+                    example=example, scenario=os.environ.get("STT_SCENARIO"),
+                    pins=spec_ex["pins"], design=design,
+                    frame=list(frame), feed_sel=int(feed_sel),
+                    every=int(f_sys_hz) if feed else 0, feed=bool(feed),
+                    responder=lat, ui_set=spec_ex.get("ui_set", 0),
+                    host=host or dict(wr_en=0, wsel=0, rsel=0, dout_pin=7,
+                                      stb_pin=LB_STB_PIN, din_pin=LB_DIN_PIN))
+
+        def plan_of(plan):
+            for mk, slot, pin in design.get("drive", []):
+                plan.drive(mk, slot, pin,
+                           od=machines[mk]["core"].slots[slot][1] == "od")
+            for mk, i, pin in design.get("read", []):
+                plan.read(mk, i, pin)
+            if host:
+                plan.host_port(host["dout_pin"], LB_STB_PIN, LB_DIN_PIN)
+            return None
+
     else:                                 # loopback
 
         if nsm < 2:
@@ -624,7 +710,8 @@ def main():
     ap.add_argument("--nsm", type=int, default=1)
     ap.add_argument("--program",
                     choices=("blink", "uart_tx", "loopback", "usb_loopback",
-                             "spi_flash", "uart_bridge", "eth10", "irig_b"),
+                             "spi_flash", "uart_bridge", "eth10", "irig_b",
+                             "example"),
                     default="blink",
                     help="blink is the known-good fallback: if it stops "
                          "working, something regressed rather than the new "
@@ -660,6 +747,15 @@ def main():
                     help="seconds per LED toggle")
     ap.add_argument("--period", type=int, default=TIMER_MAX,
                     help="timer period P, in divided-clock cycles")
+    ap.add_argument("--example", default=None,
+                    help="with --program example: which kit example "
+                         f"({', '.join(sorted(FPGA_EXAMPLES))})")
+    ap.add_argument("--scenario", default=None,
+                    help="with --program example: the example's scenario")
+    ap.add_argument("--spi-send", default=None,
+                    help="spi_flash: comma-separated hex bytes to send, e.g. 9F,A5,3C,0F")
+    ap.add_argument("--spi-loop", action="store_true",
+                    help="spi_flash: expect to read back what was sent (MOSI jumpered to MISO)")
     ap.add_argument("-o", "--out", default=None)
     a = ap.parse_args()
 
@@ -677,9 +773,12 @@ def main():
     # is still readable on a terminal.
     byte = a.byte if a.byte is not None else (0x47 if a.program == "loopback"
                                               else 0x55)
+    spi_send = [int(x, 16) for x in a.spi_send.split(",")] if a.spi_send else None
     d = build(a.nsm, f_sys, a.program, a.seconds, a.period, baud, byte,
               usb_period=a.usb_period, sck_div=a.sck_div,
-              jedec_mid=a.jedec_mid, baud_out=a.baud_out, frac=a.frac)
+              jedec_mid=a.jedec_mid, baud_out=a.baud_out, frac=a.frac,
+              example=a.example, scenario=a.scenario, spi_send=spi_send,
+              spi_loop=a.spi_loop)
     i = d["info"]
 
     if a.program == "blink":
@@ -725,6 +824,12 @@ def main():
                 f"//   relay              none: machine 0's push feeds machine "
                 f"1's TX FIFO (SPEC 9.1)\n"
                 f"//   host port          not assigned")
+    elif a.program == "example":
+        what = (f"//   example            examples/{i['example']}.py"
+                + (f", scenario {i['scenario']}" if i.get('scenario') else "") + "\n"
+                f"//   pins               {i['pins']}\n"
+                f"//   host bytes         {'fed by stt_ethfeed, once a second' if i['feed'] else 'none'}"
+                + ("\n//   responder          stt_responder, latencies " + str(i['responder']) if i.get('responder') else ""))
     elif a.program == "irig_b":
         what = (f"//   IRIG-B             0.5 ms tick, P {d['period']}\n"
                 f"//   machine 0          generator, a fixed frame ({i['when']}) "
@@ -771,7 +876,8 @@ def main():
     # localparams the committed stt_rom.vh did not yet define.
     defaults = {act.dest: act.default for act in ap._actions}
     repro = ["python3", "scripts/gen_fpga_rom.py"]
-    for dest in ("program", "nsm", "div", "fclk", "fsys", "baud", "baud_out", "frac",
+    for dest in ("program", "example", "scenario", "spi_send", "spi_loop",
+                 "nsm", "div", "fclk", "fsys", "baud", "baud_out", "frac",
                  "byte", "sck_div", "jedec_mid", "usb_period", "period",
                  "seconds"):
         val = getattr(a, dest, None)
@@ -780,6 +886,8 @@ def main():
         flag = "--" + dest.replace("_", "-")
         if dest == "frac":
             repro.append("--no-frac")
+        elif dest == "spi_loop":
+            repro.append("--spi-loop")
         elif dest in ("byte", "jedec_mid"):
             repro += [flag, hex(val)]
         else:
@@ -871,9 +979,16 @@ def main():
         # 10BASE-T and IRIG-B: the frame stt_ethfeed writes, where, and how often.
         f"localparam integer STT_ROM_IS_ETH = {1 if a.program == 'eth10' else 0};",
         f"localparam integer STT_ROM_IS_IRIG = {1 if a.program == 'irig_b' else 0};",
-        f"localparam integer STT_ROM_FEED_EN = {1 if a.program in ('eth10', 'irig_b') else 0};",
+        f"localparam integer STT_ROM_FEED_EN = {1 if a.program in ('eth10', 'irig_b') or i.get('feed') else 0};",
         f"localparam [2:0]   STT_ROM_FEED_SEL = 3'd{i.get('feed_sel', 0)};",
         f"localparam integer STT_ROM_IRIG_LOCK = {IR_LOCK_PIN};",
+        # Kit examples, and the latency probe's device under test.
+        f"localparam integer STT_ROM_IS_EXAMPLE = {1 if a.program == 'example' else 0};",
+        f"localparam [7:0]   STT_ROM_UI_SET = 8'h{i.get('ui_set', 0):02X};",
+        f"localparam integer STT_ROM_PROBE = {1 if i.get('responder') else 0};",
+        f"localparam integer STT_ROM_PROBE_N = {max(1, len(i.get('responder', [])))};",
+        vh(sum((v & 0xFFFF) << (16 * k) for k, v in enumerate(i.get('responder', []) or [0])),
+           "STT_ROM_PROBE_LAT", 16 * max(1, len(i.get('responder', [])))),
         f"localparam integer STT_ROM_ETH_N = {len(i.get('frame', [0]))};",
         vh(seq_word(i.get('frame', [0])), "STT_ROM_ETH_FRAME", 8 * len(i.get('frame', [0]))),
         f"localparam [31:0]  STT_ROM_ETH_EVERY = 32'd{i.get('every', 0)};",
@@ -946,6 +1061,8 @@ def main():
         print(f"  machine 1      uart_tx -> pin {BR_TX_PIN} (JA2), P {i['p_out']} "
               f"F {i['f_out']}: {i['got_out']:.2f} baud ({i['err_out'] * 100:+.4f}%)")
         print(f"  link           machine 0 push -> machine 1 TX FIFO; no host port")
+    elif a.program == "example":
+        print(f"  example        {i['example']}  ({i['pins']})")
     elif a.program == "irig_b":
         print(f"  IRIG-B         generator m0 -> uio[0] -> decoder m1; frame {i['when']}")
         print(f"  pins           gen JA1, PPS JA2, LOCK JA3, host dout JA4")
